@@ -1,0 +1,52 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local workspace artifacts
+.tmp/
+.tmp-tests/
+.tmp-tests-task3/
+.superpowers/
+.tools/
+.npm-cache/
+.trae/
+.trae-tmp/
+.local-postgres/
+.local-server-dev/
+.local-server-test/
+
+# Local runtime/output artifacts
+data/*.json
+backups/
+deliverables/
+发布版/
+
+# Security & Deploy Artifacts
+.deploy/
+.dbg/
+cookies-*.txt
+login-*.json
+.env
+.env.*
+!.env.example

@@ -1,0 +1,142 @@
+import type { AppDb } from "../types/domain.js";
+import { handleSessionExpired } from "../stores/authStore.js";
+
+async function readJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  let parsed: unknown = null;
+  if (text && text.trim()) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}: ${res.statusText || "Server Error"}`);
+        (err as unknown as { status?: number }).status = res.status;
+        throw err;
+      }
+      throw new Error(`Invalid JSON response (${res.status}): ${text.slice(0, 100)}`);
+    }
+  }
+
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}: ${res.statusText || "Request failed"}`;
+    if (parsed && typeof parsed === "object" && parsed !== null && "message" in parsed && typeof (parsed as { message?: string }).message === "string") {
+      msg = (parsed as { message: string }).message;
+    }
+    const err = new Error(msg);
+    (err as unknown as { status?: number; code?: string }).status = res.status;
+    if (parsed && typeof parsed === "object" && parsed !== null && "code" in parsed && typeof (parsed as { code?: string }).code === "string") {
+      (err as unknown as { status?: number; code?: string }).code = (parsed as { code: string }).code;
+    }
+    throw err;
+  }
+
+  return (parsed ?? {}) as T;
+}
+
+let inMemoryToken: string | null = null;
+
+export function setSharedMemoryToken(token: string | null) {
+  inMemoryToken = token;
+}
+
+function getAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  let token = inMemoryToken;
+  if (!token) {
+    try {
+      const raw = localStorage.getItem("am_auth_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        token = parsed?.state?.token;
+      }
+    } catch {
+      // Ignore parse errors
+    }
+  }
+  if (token) {
+    headers["authorization"] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+type SharedCommandResponse<T> =
+  | {
+      ok: true;
+      db: AppDb;
+      result: T;
+    }
+  | {
+      ok: false;
+      code?: string;
+      message?: string;
+    };
+
+export const shared = {
+  bootstrap: () =>
+    fetch("/api/bootstrap", {
+      cache: "no-store",
+      credentials: "include",
+      headers: {
+        ...getAuthHeaders(),
+      },
+    }).then(readJson<{ initialized: boolean }>),
+};
+
+export async function importLocalDbToServer(db: unknown) {
+  const res = await fetch("/api/bootstrap/import-local", {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify({ db }),
+  });
+  return readJson<{ ok: boolean }>(res);
+}
+
+export async function sharedApiLogin(username: string, password: string) {
+  const res = await fetch("/api/auth/login", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await readJson<{ ok: boolean; user?: { id: string; role: "admin" | "employee"; name: string }; token?: string; message?: string }>(res);
+  if (data.ok && data.token) {
+    setSharedMemoryToken(data.token);
+  }
+  return data;
+}
+
+export async function loadSharedSnapshot(explicitToken?: string) {
+  const headers: Record<string, string> = {
+    ...getAuthHeaders(),
+  };
+  if (explicitToken) {
+    headers["authorization"] = `Bearer ${explicitToken}`;
+  }
+  const res = await fetch("/api/db/snapshot", {
+    cache: "no-store",
+    credentials: "include",
+    headers,
+  });
+  return readJson<{ ok: true; db: AppDb } | { ok: false; message?: string }>(res);
+}
+
+export async function runSharedCommand<T = unknown>(command: unknown) {
+  const res = await fetch("/api/db/command", {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify(command),
+  });
+  if (res.status === 401) {
+    handleSessionExpired();
+  }
+  return readJson<SharedCommandResponse<T>>(res);
+}
+

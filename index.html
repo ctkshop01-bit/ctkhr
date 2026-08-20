@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon-v2.1.svg?v=20260816-v2.1" />
+    <link rel="icon" type="image/png" href="/favicon.png?v=20260816-v2.1" />
+    <link rel="shortcut icon" type="image/svg+xml" href="/favicon-v2.1.svg?v=20260816-v2.1" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-v2.1.png?v=20260816-v2.1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0A0B0D" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="HR考勤" />
+    <title>企业员工考勤系统</title>
+    <!-- Google Fonts for Thai, Simplified Chinese & International typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script type="module">
+      if (import.meta.hot?.on) {
+        import.meta.hot.on("vite:error", (error) => {
+          if (error.err) {
+            console.error(
+              [error.err.message, error.err.frame].filter(Boolean).join("\n"),
+            );
+          }
+        });
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

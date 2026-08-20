@@ -1,0 +1,7 @@
+{
+  "name": "企业员工考勤系统",
+  "description": "企业员工考勤、请假、排班、泰国社保/个税薪酬核算与双语管理系统 (ZH / TH)",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

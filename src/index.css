@@ -1,0 +1,317 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 248 250 252;
+  --panel: 255 255 255;
+  --text: 15 23 42;
+  --muted: 100 116 139;
+  --stroke: 226 232 240;
+  --primary: 30 58 138;
+  --accent: 14 116 144;
+
+  font-family: "Noto Sans Thai", "Noto Sans SC", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  line-height: 1.55;
+  font-weight: 400;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ============================================================
+   GLOBAL SEMANTIC TYPOGRAPHY SCALE (CTHR V2.1)
+   ============================================================ */
+
+.text-display {
+  font-size: 2.25rem; /* 36px */
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+@media (min-width: 640px) {
+  .text-display {
+    font-size: 2.5rem; /* 40px */
+  }
+}
+
+.text-page-title {
+  font-size: 1.5rem; /* 24px */
+  line-height: 2rem; /* 32px */
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.text-section-title {
+  font-size: 1.125rem; /* 18px */
+  line-height: 1.625rem; /* 26px */
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.text-card-title {
+  font-size: 0.9375rem; /* 15px */
+  line-height: 1.375rem; /* 22px */
+  font-weight: 600;
+}
+
+.text-body-ui {
+  font-size: 0.875rem; /* 14px */
+  line-height: 1.375rem; /* 22px */
+  font-weight: 400;
+}
+
+.text-body-strong {
+  font-size: 0.875rem; /* 14px */
+  line-height: 1.375rem; /* 22px */
+  font-weight: 600;
+}
+
+.text-meta {
+  font-size: 0.75rem; /* 12px */
+  line-height: 1.125rem; /* 18px */
+  font-weight: 400;
+}
+
+.text-btn {
+  font-size: 0.875rem; /* 14px */
+  line-height: 1.25rem; /* 20px */
+  font-weight: 500;
+}
+
+.text-badge {
+  font-size: 0.75rem; /* 12px */
+  line-height: 1.125rem; /* 18px */
+  font-weight: 500;
+}
+
+.text-table-header {
+  font-size: 0.8125rem; /* 13px */
+  line-height: 1.25rem; /* 20px */
+  font-weight: 600;
+}
+
+.text-table-body {
+  font-size: 0.875rem; /* 14px */
+  line-height: 1.375rem; /* 22px */
+  font-weight: 400;
+}
+
+.text-kpi-label {
+  font-size: 0.8125rem; /* 13px */
+  line-height: 1.25rem; /* 20px */
+  font-weight: 500;
+}
+
+.text-kpi-value {
+  font-size: 1.625rem; /* 26px */
+  line-height: 2.125rem; /* 34px */
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+}
+
+.text-handbook-body {
+  font-size: 0.9375rem; /* 15px */
+  line-height: 1.75rem; /* 28px */
+  font-weight: 400;
+}
+
+@media (min-width: 640px) {
+  .text-handbook-body {
+    font-size: 1rem; /* 16px */
+  }
+}
+
+/* ============================================================
+   FINANCIAL, NUMERIC AND TABULAR ALIGNMENT SYSTEM (CTHR V2.1)
+   ============================================================ */
+
+.font-financial,
+.tabular-nums,
+.numeric,
+.money,
+.time-value,
+td.num,
+th.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.numeric,
+.money,
+.time-value {
+  white-space: nowrap;
+}
+
+.money {
+  text-align: right;
+}
+
+table td.money,
+table th.money {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* KPI Card Structure - Guarantees exact baseline alignment across languages */
+.kpi-card-unified {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 114px;
+  padding: 0.875rem;
+}
+
+.kpi-label-slot {
+  height: 2.25rem; /* 36px - accommodates 1 or 2 lines in TH/ZH consistently */
+  display: flex;
+  align-items: flex-start;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+}
+
+.kpi-value-slot {
+  height: 2rem; /* 32px - unified baseline for big numbers */
+  display: flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kpi-desc-slot {
+  height: 1rem; /* 16px - unified subtitle/footer slot */
+  display: flex;
+  align-items: center;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+
+/* Ensure Thai tone marks and ascenders/descenders are never clipped */
+.thai-safe {
+  line-height: 1.6;
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+
+.dark {
+  --bg: 11 15 25;
+  --panel: 17 24 39;
+  --text: 241 245 249;
+  --muted: 148 163 184;
+  --stroke: 30 41 59;
+  --primary: 59 130 246;
+  --accent: 56 189 248;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: rgb(var(--bg));
+  color: rgb(var(--text));
+}
+
+body {
+  margin: 0;
+  position: relative;
+  isolation: isolate;
+}
+
+/* Subtle corporate clean ambient background */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(1000px 450px at 15% 0%, rgba(30, 64, 175, 0.05), transparent 50%),
+    radial-gradient(900px 450px at 85% 10%, rgba(14, 116, 144, 0.04), transparent 50%);
+  pointer-events: none;
+}
+
+.dark body::after {
+  background:
+    radial-gradient(1000px 450px at 15% 0%, rgba(37, 99, 235, 0.08), transparent 50%),
+    radial-gradient(900px 450px at 85% 10%, rgba(14, 116, 144, 0.06), transparent 50%);
+}
+
+* {
+  scrollbar-color: rgba(148, 163, 184, 0.3) rgba(0, 0, 0, 0);
+  scrollbar-width: thin;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm 10mm;
+  }
+  *, *::before, *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+    overflow: visible !important;
+    font-size: 11.5px !important;
+    line-height: 1.4 !important;
+  }
+  body::after {
+    display: none !important;
+  }
+  .no-print, nav, aside, header, footer, button, [role="button"], .fixed.inset-x-0.bottom-0 {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+  }
+  /* If modal is open during print, expand dialog container and remove backdrop/chrome */
+  .fixed.inset-0 {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    padding: 0 !important;
+  }
+  .fixed.inset-0 > button {
+    display: none !important;
+  }
+  [role="dialog"] {
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    max-height: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  [role="dialog"] > div:first-child {
+    display: none !important;
+  }
+  .max-h-\[70vh\], .max-h-\[80vh\] {
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .payslip-print-card {
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+    width: 100% !important;
+    max-width: 210mm !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+}
+

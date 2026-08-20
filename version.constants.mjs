@@ -1,0 +1,3 @@
+export const DEFAULT_APP_VERSION = "2.1.0";
+export const DEFAULT_BUILD_ID = "CTHR-20260818-0320";
+export const DEFAULT_DEPLOYED_AT = "2026-08-17T20:20:00.000Z";
