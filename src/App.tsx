@@ -34,6 +34,7 @@ import AdminCompanyProfile from "@/pages/admin/CompanyProfile";
 import ApprovalSettings from "@/pages/admin/ApprovalSettings";
 import PerformanceSettings from "@/pages/admin/PerformanceSettings";
 import PerformanceDashboard from "@/pages/admin/PerformanceDashboard";
+import AuditLog from "@/pages/admin/AuditLog";
 
 function IndexRedirect() {
   const { token, role } = useAuthStore();
@@ -95,6 +96,7 @@ export default function App() {
               <Route path="settings" element={<AdminAccount />} />
               <Route element={<RequireAuth role="owner" />}>
                 <Route path="admin-management" element={<AdminManagement />} />
+                <Route path="audit-log" element={<AuditLog />} />
               </Route>
               <Route path="settings/company" element={<AdminCompanyProfile />} />
               <Route path="company" element={<AdminCompanyProfile />} />

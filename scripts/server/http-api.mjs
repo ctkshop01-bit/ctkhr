@@ -1,4 +1,4 @@
-import { ensureSharedDbFile, saveSharedDb, getEffectiveDbProvider, isWriteFreezeActive } from "./app-db-file.mjs";
+import { ensureSharedDbFile, loadAuditLogPage, saveSharedDb, getEffectiveDbProvider, isWriteFreezeActive } from "./app-db-file.mjs";
 import { applySharedCommand, loginWithSharedDb } from "./app-db-commands.mjs";
 import { sanitizeDb, sanitizeUser, validateSession, revokeSession, addAuditLog } from "./security.mjs";
 import { APP_VERSION, BUILD_ID, DEPLOYED_AT } from "./version.mjs";
@@ -367,6 +367,30 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
     }
 
     sendJson(res, 200, { ok: true, db: sanitizeDb(state.db, sessionContext) });
+    return true;
+  }
+
+  if (pathname === "/api/audit-logs" && req.method === "GET") {
+    const state = await ensureSharedDbFile(dataFilePath);
+    if (!state.initialized || !state.db) {
+      sendJson(res, 503, { ok: false, message: "Shared DB is not initialized", code: "DB_NOT_INITIALIZED" });
+      return true;
+    }
+    const { sessionContext } = resolveSessionContext(req, state.db);
+    if (rejectInvalidApiSession(req, res, "/api/audit-logs", sessionContext)) return true;
+    if (sessionContext.role !== "owner") {
+      sendJson(res, 403, { ok: false, message: "Forbidden: OWNER privileges required", code: "OWNER_REQUIRED" });
+      return true;
+    }
+    const page = Number(parsedUrl.searchParams.get("page") || "1");
+    const pageSize = Number(parsedUrl.searchParams.get("pageSize") || "50");
+    try {
+      const result = await loadAuditLogPage(dataFilePath, { page, pageSize });
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (error) {
+      logApiEvent({ endpoint: "/api/audit-logs", status: 500, errorCode: "AUDIT_LOG_READ_FAILED", errorMessage: error instanceof Error ? error.message : "Audit log read failed", userId: sessionContext.userId, role: sessionContext.role });
+      sendJson(res, 500, { ok: false, message: "Audit log read failed", code: "AUDIT_LOG_READ_FAILED" });
+    }
     return true;
   }
 

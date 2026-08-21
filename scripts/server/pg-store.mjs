@@ -224,6 +224,41 @@ export async function testPgConnection() {
   });
 }
 
+function mapAuditLogRow(r) {
+  return {
+    id: r.id,
+    timestampISO: r.created_at_iso,
+    createdAtISO: r.created_at_iso,
+    actorUserId: r.actor_user_id,
+    actorRole: r.actor_role,
+    action: r.action,
+    entityType: r.entity_type,
+    entityId: r.entity_id,
+    details: r.reason ? { reason: r.reason } : undefined,
+    reason: r.reason,
+    previousState: r.before,
+    newState: r.after,
+    before: r.before,
+    after: r.after,
+    ip: r.ip,
+    userAgent: r.user_agent,
+  };
+}
+
+export async function loadPgAuditLogPage({ page = 1, pageSize = 50 } = {}) {
+  const safePage = Math.max(1, Number.isInteger(page) ? page : 1);
+  const safePageSize = Math.min(100, Math.max(1, Number.isInteger(pageSize) ? pageSize : 50));
+  const offset = (safePage - 1) * safePageSize;
+  return await withPgClient("loadPgAuditLogPage", async client => {
+    const [itemsRes, countRes] = await Promise.all([
+      client.query("SELECT * FROM audit_logs ORDER BY created_at_iso DESC, id DESC LIMIT $1 OFFSET $2;", [safePageSize, offset]),
+      client.query("SELECT COUNT(*)::int AS count FROM audit_logs;"),
+    ]);
+    const total = Number(countRes.rows[0]?.count || 0);
+    return { items: itemsRes.rows.map(mapAuditLogRow), page: safePage, pageSize: safePageSize, total, hasMore: offset + itemsRes.rows.length < total };
+  });
+}
+
 export async function loadPgDb() {
   return await withPgClient("loadPgDb", async (client) => {
     // 1. Core singletons & collections
@@ -262,7 +297,9 @@ export async function loadPgDb() {
     const announcementsRes = await client.query("SELECT * FROM announcements ORDER BY created_at_iso DESC;");
     const announcementReadsRes = await client.query("SELECT * FROM announcement_reads ORDER BY id ASC;");
     const notificationsRes = await client.query("SELECT * FROM notifications ORDER BY created_at_iso DESC;");
-    const auditLogsRes = await client.query("SELECT * FROM audit_logs ORDER BY created_at_iso DESC;");
+    // The shared snapshot carries only a bounded recent window. Full immutable
+    // history remains in PostgreSQL and is read through the OWNER-only pager.
+    const auditLogsRes = await client.query("SELECT * FROM audit_logs ORDER BY created_at_iso DESC, id DESC LIMIT 100;");
 
     // Map company profile
     const cp = companyProfileRes.rows[0] ? {
@@ -386,24 +423,7 @@ export async function loadPgDb() {
     }));
 
     // Map audit logs
-    const auditLogs = auditLogsRes.rows.map(r => ({
-      id: r.id,
-      timestampISO: r.created_at_iso,
-      createdAtISO: r.created_at_iso,
-      actorUserId: r.actor_user_id,
-      actorRole: r.actor_role,
-      action: r.action,
-      entityType: r.entity_type,
-      entityId: r.entity_id,
-      details: r.reason ? { reason: r.reason } : undefined,
-      reason: r.reason,
-      previousState: r.before,
-      newState: r.after,
-      before: r.before,
-      after: r.after,
-      ip: r.ip,
-      userAgent: r.user_agent,
-    }));
+    const auditLogs = auditLogsRes.rows.map(mapAuditLogRow);
 
     // Map announcements
     const announcements = announcementsRes.rows.map(r => ({
@@ -918,7 +938,7 @@ export async function savePgDb(db) {
     }
 
     // Upsert Audit Logs
-    const logsToSync = (db.auditLogs || []).slice(-50);
+    const logsToSync = db.auditLogs || [];
     for (const a of logsToSync) {
       await client.query(`
         INSERT INTO audit_logs (id, actor_user_id, actor_role, action, entity_type, entity_id, before, after, reason, ip, user_agent, created_at_iso)

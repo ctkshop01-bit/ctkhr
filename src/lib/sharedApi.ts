@@ -1,4 +1,4 @@
-import type { AppDb } from "../types/domain.js";
+import type { AppDb, AuditLogItem } from "../types/domain.js";
 import { handleSessionExpired } from "../stores/authStore.js";
 
 async function readJson<T>(res: Response): Promise<T> {
@@ -124,6 +124,17 @@ export async function loadSharedSnapshot(explicitToken?: string) {
   return readJson<{ ok: true; db: AppDb } | { ok: false; message?: string }>(res);
 }
 
+export async function loadAuditLogPage(page = 1, pageSize = 50) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  const res = await fetch(`/api/audit-logs?${params}`, {
+    cache: "no-store",
+    credentials: "include",
+    headers: getAuthHeaders(),
+  });
+  if (res.status === 401) handleSessionExpired();
+  return readJson<{ ok: true; items: AuditLogItem[]; page: number; pageSize: number; total: number; hasMore: boolean }>(res);
+}
+
 export async function runSharedCommand<T = unknown>(command: unknown) {
   const res = await fetch("/api/db/command", {
     method: "POST",
@@ -139,4 +150,3 @@ export async function runSharedCommand<T = unknown>(command: unknown) {
   }
   return readJson<SharedCommandResponse<T>>(res);
 }
-

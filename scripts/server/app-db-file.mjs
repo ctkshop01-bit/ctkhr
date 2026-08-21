@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { loadPgDb, savePgDb } from "./pg-store.mjs";
+import { loadPgAuditLogPage, loadPgDb, savePgDb } from "./pg-store.mjs";
 
 export const DEFAULT_SSO_POLICIES = [
   {
@@ -152,6 +152,21 @@ export async function loadSharedDb(filePath) {
     return { initialized: false, db: null };
   }
   return { initialized: true, db: withSharedDbDefaults(parsed) };
+}
+
+export async function loadAuditLogPage(filePath, { page = 1, pageSize = 50 } = {}) {
+  const safePage = Math.max(1, Number.isInteger(page) ? page : 1);
+  const safePageSize = Math.min(100, Math.max(1, Number.isInteger(pageSize) ? pageSize : 50));
+  if (getEffectiveDbProvider() === "postgres") {
+    return await loadPgAuditLogPage({ page: safePage, pageSize: safePageSize });
+  }
+  const state = await loadSharedDb(filePath);
+  const logs = [...(state.db?.auditLogs || [])].sort((a, b) => {
+    const byTime = String(b.createdAtISO || b.timestampISO || "").localeCompare(String(a.createdAtISO || a.timestampISO || ""));
+    return byTime || String(b.id).localeCompare(String(a.id));
+  });
+  const offset = (safePage - 1) * safePageSize;
+  return { items: logs.slice(offset, offset + safePageSize), page: safePage, pageSize: safePageSize, total: logs.length, hasMore: offset + safePageSize < logs.length };
 }
 
 export function isAutoSeedAllowed() {

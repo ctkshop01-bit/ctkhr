@@ -11,6 +11,7 @@ import {
   BookOpen,
   Settings,
   ShieldCheck,
+  ScrollText,
   Building2,
   BarChart3,
   SlidersHorizontal,
@@ -41,6 +42,7 @@ const NAV_ITEMS = [
   { to: "/admin/handbook", key: "nav.handbook", icon: BookOpen },
   { to: "/admin/admin-account", key: "nav.adminAccount", icon: Settings },
   { to: "/admin/admin-management", key: "nav.adminManagement", icon: ShieldCheck, ownerOnly: true },
+  { to: "/admin/audit-log", key: "nav.auditLog", icon: ScrollText, ownerOnly: true },
 ];
 
 export default function AdminLayout() {

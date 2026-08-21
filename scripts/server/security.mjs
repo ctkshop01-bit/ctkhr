@@ -360,6 +360,26 @@ export function revokeSession(db, tokenOrHash) {
   }
 }
 
+const AUDIT_SECRET_KEY = /(password|passphrase|secret|token|credential|authorization|cookie|hash)/i;
+
+export function sanitizeAuditValue(value, seen = new WeakSet()) {
+  if (value === null || value === undefined || typeof value !== "object") return value;
+  if (seen.has(value)) return "[REDACTED_CIRCULAR]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.map(item => sanitizeAuditValue(item, seen));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+    key,
+    AUDIT_SECRET_KEY.test(key) ? "[REDACTED]" : sanitizeAuditValue(item, seen),
+  ]));
+}
+
+export function sanitizeAuditText(value) {
+  if (typeof value !== "string") return value;
+  return value
+    .replace(/\b(password|passphrase|secret|token|credential|authorization|cookie|hash)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]");
+}
+
 export function addAuditLog(db, {
   actorUserId = "system",
   actorRole = "system",
@@ -380,9 +400,9 @@ export function addAuditLog(db, {
     action,
     entityType,
     entityId,
-    before,
-    after,
-    reason,
+    before: sanitizeAuditValue(before),
+    after: sanitizeAuditValue(after),
+    reason: sanitizeAuditText(reason),
     ip,
     userAgent,
     createdAtISO: new Date().toISOString(),
