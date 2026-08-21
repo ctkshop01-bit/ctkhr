@@ -7,6 +7,7 @@ import {
   checkLoginRateLimit,
   recordLoginAttempt,
   createSession,
+  revokeUserSessions,
   addAuditLog,
   validateGeoLocation,
 } from "./security.mjs";
@@ -1033,11 +1034,6 @@ function upsertLeaveBalance(db, leaveBalance) {
   db.leaveBalances = leaveBalances;
 }
 
-function findSingleAdmin(users) {
-  const admins = users.filter(user => user.role === "admin");
-  return admins.length === 1 ? admins[0] : null;
-}
-
 function getConfiguredReviewer(db, requestType) {
   if (requestType === "leave") return db.approvalSettings?.leaveReviewerUserId ?? null;
   if (requestType === "overtime") return db.approvalSettings?.overtimeReviewerUserId ?? null;
@@ -1589,16 +1585,202 @@ const ADMIN_OR_MANAGER_COMMANDS = new Set([
   "cancelTask",
 ]);
 
+const SELF_SERVICE_COMMANDS = new Set([
+  "clock",
+  "submitLeave",
+  "submitOvertime",
+  "cancelLeave",
+  "requestLeaveCancellation",
+  "markAnnouncementRead",
+  "markNotificationRead",
+  "markAllNotificationsRead",
+  "submitTaskCompletion",
+  "toggleTaskDone",
+  "evaluateSameDayTasksOnClockOut",
+  "acknowledgeHandbook",
+]);
+
+const OWNER_ONLY_COMMANDS = new Set([
+  "upsertAdminAccount",
+  "setPrivilegedAccountStatus",
+  "resetPrivilegedAccountPassword",
+  "changePrivilegedAccountRole",
+]);
+
+function isSelfServiceRole(role) {
+  return role === "employee" || role === "manager";
+}
+
+function resolveScopedUserId(sessionContext, requestedUserId) {
+  if (!isSelfServiceRole(sessionContext.role)) {
+    return { ok: true, userId: requestedUserId || sessionContext.userId };
+  }
+  if (requestedUserId && requestedUserId !== sessionContext.userId) {
+    return { ok: false, message: "Forbidden: Cannot act on another employee", code: "EMPLOYEE_IDOR_BLOCKED" };
+  }
+  return { ok: true, userId: sessionContext.userId };
+}
+
+function denyWithAudit(db, sessionContext, command, message, code) {
+  const nextDb = structuredClone(db);
+  addAuditLog(nextDb, {
+    actorUserId: sessionContext?.userId || "anonymous",
+    actorRole: sessionContext?.role || "system",
+    action: "AUTHORIZATION_DENIED",
+    entityType: "command",
+    entityId: command?.type || "unknown",
+    reason: `${code}: ${message}`,
+    after: { requestedType: command?.type, targetUserId: command?.payload?.userId || command?.payload?.id },
+  });
+  return { ok: false, db: nextDb, message, code };
+}
+
+function activeOwnerCount(db) {
+  return (db.users || []).filter(user => user.role === "owner" && user.status === "active").length;
+}
+
+function wouldRemoveLastActiveOwner(db, target, nextRole = target?.role, nextStatus = target?.status) {
+  return target?.role === "owner" && target.status === "active" &&
+    (nextRole !== "owner" || nextStatus !== "active") && activeOwnerCount(db) <= 1;
+}
+
 export async function applySharedCommand(db, command, sessionContext = null) {
-  if (sessionContext && sessionContext.role !== "admin" && ADMIN_ONLY_COMMANDS.has(command?.type)) {
-    return { ok: false, message: "Forbidden: Admin privileges required" };
+  if (!sessionContext) {
+    return denyWithAudit(db, sessionContext, command, "Unauthorized: Valid session required", "UNAUTHORIZED");
+  }
+  if (!["owner", "admin", "employee", "manager"].includes(sessionContext.role)) {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Unrecognized role", "UNKNOWN_ROLE");
+  }
+  if (OWNER_ONLY_COMMANDS.has(command?.type) && sessionContext.role !== "owner") {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Owner privileges required", "OWNER_REQUIRED");
+  }
+  if (isSelfServiceRole(sessionContext.role) && !SELF_SERVICE_COMMANDS.has(command?.type)) {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Admin privileges required", "ADMIN_REQUIRED");
+  }
+  if (!["owner", "admin"].includes(sessionContext.role) && ADMIN_ONLY_COMMANDS.has(command?.type)) {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Admin privileges required", "ADMIN_REQUIRED");
   }
 
-  if (sessionContext && sessionContext.role === "employee" && ADMIN_OR_MANAGER_COMMANDS.has(command?.type)) {
-    return { ok: false, message: "Forbidden: Manager or Admin privileges required" };
+  if (isSelfServiceRole(sessionContext.role) && ADMIN_OR_MANAGER_COMMANDS.has(command?.type)) {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Admin privileges required", "ADMIN_REQUIRED");
+  }
+
+  const targetId = command?.payload?.userId || command?.payload?.id;
+  const targetUser = targetId ? (db.users || []).find(user => user.id === targetId) : null;
+  if (sessionContext.role === "admin") {
+    if (command?.type === "upsertEmployee" && command?.payload?.role && command.payload.role !== "employee") {
+      return denyWithAudit(db, sessionContext, command, "Forbidden: Admin cannot create or promote privileged accounts", "SELF_ESCALATION_BLOCKED");
+    }
+    if (targetUser && ["owner", "admin"].includes(targetUser.role) && ["upsertEmployee", "setUserStatus", "terminateEmployee", "resetEmployeePassword"].includes(command?.type)) {
+      return denyWithAudit(db, sessionContext, command, "Forbidden: Owner privileges required for privileged accounts", "OWNER_REQUIRED");
+    }
+  }
+  if (sessionContext.role === "owner" && targetUser && ["owner", "admin"].includes(targetUser.role) && ["upsertEmployee", "setUserStatus", "terminateEmployee", "resetEmployeePassword"].includes(command?.type)) {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Use the privileged account command for OWNER or ADMIN targets", "PRIVILEGED_ACCOUNT_COMMAND_REQUIRED");
+  }
+  if (command?.type === "upsertEmployee" && command?.payload?.role && command.payload.role !== "employee") {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Employee command cannot create privileged roles", "PRIVILEGED_ROLE_COMMAND_REQUIRED");
   }
 
   switch (command?.type) {
+    case "upsertAdminAccount": {
+      const input = command.payload || {};
+      const existing = input.id ? db.users.find(user => user.id === input.id) : null;
+      if (existing?.role === "owner" || (input.role && input.role !== "admin")) {
+        return denyWithAudit(db, sessionContext, command, "Forbidden: This command manages ADMIN accounts only", "OWNER_ACCOUNT_PROTECTED");
+      }
+      const username = (input.username || "").trim();
+      if (!username || (!existing && !input.password)) {
+        return { ok: false, message: "管理员账号需要用户名和初始密码", code: "INVALID_INPUT" };
+      }
+      if (input.password && input.password.length < 12) {
+        return { ok: false, message: "管理员密码至少需要 12 个字符", code: "WEAK_PASSWORD" };
+      }
+      if (db.users.some(user => user.id !== existing?.id && user.username?.toLowerCase() === username.toLowerCase())) {
+        return { ok: false, message: "用户名已被使用", code: "USERNAME_TAKEN" };
+      }
+      const passwordHash = input.password ? await hashPasswordArgon2(input.password) : existing.passwordHash;
+      const account = {
+        ...(existing || {}),
+        id: existing?.id || createId("usr_admin"),
+        username,
+        name: input.name?.trim() || existing?.name || username,
+        role: "admin",
+        status: input.status || existing?.status || "active",
+        passwordHash,
+        createdAtISO: existing?.createdAtISO || nowISO(),
+      };
+      const nextDb = structuredClone(db);
+      nextDb.users = existing
+        ? nextDb.users.map(user => user.id === existing.id ? account : user)
+        : [account, ...nextDb.users];
+      if (existing && (existing.passwordHash !== account.passwordHash || existing.status !== account.status)) {
+        revokeUserSessions(nextDb, account.id);
+      }
+      addAuditLog(nextDb, {
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
+        action: existing ? "ADMIN_ACCOUNT_UPDATED" : "OWNER_CREATED_ADMIN",
+        entityType: "user",
+        entityId: account.id,
+        before: existing ? sanitizeUser(existing) : null,
+        after: sanitizeUser(account),
+      });
+      return okResult(nextDb, sanitizeUser(account));
+    }
+
+    case "setPrivilegedAccountStatus": {
+      const { userId, status } = command.payload || {};
+      const target = db.users.find(user => user.id === userId);
+      if (!target || !["owner", "admin"].includes(target.role)) {
+        return { ok: false, message: "未找到最高权限账号", code: "ACCOUNT_NOT_FOUND" };
+      }
+      if (wouldRemoveLastActiveOwner(db, target, target.role, status)) {
+        return denyWithAudit(db, sessionContext, command, "Forbidden: Last active OWNER cannot be disabled", "LAST_OWNER_PROTECTED");
+      }
+      const nextDb = structuredClone(db);
+      const nextTarget = nextDb.users.find(user => user.id === userId);
+      nextTarget.status = status;
+      revokeUserSessions(nextDb, userId);
+      addAuditLog(nextDb, { actorUserId: sessionContext.userId, actorRole: "owner", action: "PRIVILEGED_ACCOUNT_STATUS_CHANGED", entityType: "user", entityId: userId, before: { status: target.status }, after: { status } });
+      return okResult(nextDb, sanitizeUser(nextTarget));
+    }
+
+    case "changePrivilegedAccountRole": {
+      const { userId, role } = command.payload || {};
+      const target = db.users.find(user => user.id === userId);
+      if (!target || !["owner", "admin"].includes(target.role) || !["owner", "admin"].includes(role)) {
+        return { ok: false, message: "无效的最高权限角色变更", code: "INVALID_ROLE_CHANGE" };
+      }
+      if (wouldRemoveLastActiveOwner(db, target, role, target.status)) {
+        return denyWithAudit(db, sessionContext, command, "Forbidden: Last active OWNER cannot be downgraded", "LAST_OWNER_PROTECTED");
+      }
+      const nextDb = structuredClone(db);
+      const nextTarget = nextDb.users.find(user => user.id === userId);
+      nextTarget.role = role;
+      revokeUserSessions(nextDb, userId);
+      addAuditLog(nextDb, { actorUserId: sessionContext.userId, actorRole: "owner", action: "PRIVILEGED_ACCOUNT_ROLE_CHANGED", entityType: "user", entityId: userId, before: { role: target.role }, after: { role } });
+      return okResult(nextDb, sanitizeUser(nextTarget));
+    }
+
+    case "resetPrivilegedAccountPassword": {
+      const { userId, newPassword } = command.payload || {};
+      const target = db.users.find(user => user.id === userId);
+      if (!target || !["owner", "admin"].includes(target.role)) {
+        return { ok: false, message: "未找到最高权限账号", code: "ACCOUNT_NOT_FOUND" };
+      }
+      if (!newPassword || newPassword.length < 12) {
+        return { ok: false, message: "管理员密码至少需要 12 个字符", code: "WEAK_PASSWORD" };
+      }
+      const nextDb = structuredClone(db);
+      const nextTarget = nextDb.users.find(user => user.id === userId);
+      nextTarget.passwordHash = await hashPasswordArgon2(newPassword);
+      nextTarget.mustChangePasswordOnFirstLogin = true;
+      revokeUserSessions(nextDb, userId);
+      addAuditLog(nextDb, { actorUserId: sessionContext.userId, actorRole: "owner", action: "PRIVILEGED_ACCOUNT_PASSWORD_RESET", entityType: "user", entityId: userId, reason: "OWNER reset privileged account password" });
+      return okResult(nextDb, { success: true });
+    }
+
     case "upsertEmployee": {
       const employee = command.payload;
       const nextEmployee = { ...employee };
@@ -1656,7 +1838,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
           otMethod: nextEmployee.otMethod || "default",
           changeReason: "初始入职薪资",
           createdAtISO: nowISO(),
-          createdBy: sessionContext?.userId || "admin",
+          createdBy: sessionContext.userId,
         });
       } else if (salaryChanged) {
         nextEmployee.salaryHistory.push({
@@ -1667,7 +1849,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
           otMethod: nextEmployee.otMethod || "default",
           changeReason: salaryChangeReason,
           createdAtISO: nowISO(),
-          createdBy: sessionContext?.userId || "admin",
+          createdBy: sessionContext.userId,
         });
       }
 
@@ -1677,11 +1859,18 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         : [nextEmployee, ...db.users];
 
       const nextDb = { ...db, users: updatedUsers };
+      if (existing && (
+        existing.role !== nextEmployee.role ||
+        existing.status !== nextEmployee.status ||
+        existing.passwordHash !== nextEmployee.passwordHash
+      )) {
+        revokeUserSessions(nextDb, nextEmployee.id);
+      }
 
       // Core audit logs
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: exists ? "EMPLOYEE_PROFILE_UPDATED" : "EMPLOYEE_CREATED",
         entityType: "user",
         entityId: nextEmployee.id,
@@ -1690,8 +1879,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       });
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: exists ? "update_employee" : "create_employee",
         entityType: "user",
         entityId: nextEmployee.id,
@@ -1700,8 +1889,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       if (salaryChanged) {
         addAuditLog(nextDb, {
-          actorUserId: sessionContext?.userId || "admin",
-          actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
           action: "EMPLOYEE_SALARY_CHANGED",
           entityType: "user",
           entityId: nextEmployee.id,
@@ -1722,8 +1911,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       if (existing && (existing.assignedShiftId !== nextEmployee.assignedShiftId || existing.shiftName !== nextEmployee.shiftName)) {
         addAuditLog(nextDb, {
-          actorUserId: sessionContext?.userId || "admin",
-          actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
           action: "EMPLOYEE_SHIFT_CHANGED",
           entityType: "user",
           entityId: nextEmployee.id,
@@ -1734,8 +1923,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       if (existing && existing.status !== nextEmployee.status) {
         addAuditLog(nextDb, {
-          actorUserId: sessionContext?.userId || "admin",
-          actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
           action: "EMPLOYEE_STATUS_CHANGED",
           entityType: "user",
           entityId: nextEmployee.id,
@@ -1771,10 +1960,11 @@ export async function applySharedCommand(db, command, sessionContext = null) {
             : u
         ),
       };
+      revokeUserSessions(nextDb, userId);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "EMPLOYEE_ACCOUNT_RESET",
         entityType: "user",
         entityId: userId,
@@ -1810,10 +2000,11 @@ export async function applySharedCommand(db, command, sessionContext = null) {
             : u
         ),
       };
+      revokeUserSessions(nextDb, userId);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "EMPLOYEE_STATUS_CHANGED",
         entityType: "user",
         entityId: userId,
@@ -1839,8 +2030,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         users: db.users.map(user => (user.id === userId ? { ...user, weeklyOffDays: normalizedOffDays } : user)),
       };
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "set_user_weekly_off_days",
         entityType: "user",
         entityId: userId,
@@ -1861,10 +2052,11 @@ export async function applySharedCommand(db, command, sessionContext = null) {
             : user
         ),
       };
+      revokeUserSessions(nextDb, userId);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "set_user_status",
         entityType: "user",
         entityId: userId,
@@ -1900,8 +2092,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         approvalSettings: nextSettings,
       };
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "update_approval_settings",
         entityType: "approvalSettings",
         before: current,
@@ -1920,8 +2112,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         performanceSettings,
       };
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "update_performance_settings",
         entityType: "performanceSettings",
         before: current,
@@ -1931,7 +2123,10 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "clock": {
-      const { userId, type, payload } = command.payload;
+      const { type, payload } = command.payload;
+      const scopedUser = resolveScopedUserId(sessionContext, command.payload?.userId);
+      if (!scopedUser.ok) return scopedUser;
+      const userId = scopedUser.userId;
       const rawLocation = payload?.location || command.payload?.location;
       const rawPhoto = payload?.photoDataUrl || command.payload?.photoDataUrl;
       const timeISO = command.payload?.timeISO || payload?.timeISO || nowISO();
@@ -2072,7 +2267,9 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "submitLeave": {
       ensureReviewerConfigured(db, "leave");
       const input = command.payload || {};
-      const userId = input.userId || input.employeeId || sessionContext?.userId;
+      const scopedUser = resolveScopedUserId(sessionContext, input.userId || input.employeeId);
+      if (!scopedUser.ok) return scopedUser;
+      const userId = scopedUser.userId;
       if (!userId) {
         return { ok: false, message: "请假提交失败：缺少员工标识" };
       }
@@ -2229,7 +2426,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       const auditAction = leaveType === "temporary" ? "TEMPORARY_LEAVE_SUBMITTED" : "LEAVE_SUBMITTED";
       addAuditLog(nextDb, {
         actorUserId: userId,
-        actorRole: sessionContext?.role || "employee",
+        actorRole: sessionContext.role,
         action: auditAction,
         entityType: "leaveRequest",
         entityId: created.id,
@@ -2250,7 +2447,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: userId,
-        actorRole: sessionContext?.role || "employee",
+        actorRole: sessionContext.role,
         action: "submit_leave",
         entityType: "leaveRequest",
         entityId: created.id,
@@ -2268,8 +2465,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         return { ok: false, message: "未找到指定的请假申请记录" };
       }
 
-      const callerUserId = sessionContext?.userId || reviewerId || "admin";
-      const callerRole = sessionContext?.role || "admin";
+      const callerUserId = sessionContext.userId;
+      const callerRole = sessionContext.role;
 
       // 1. Strict Segregation of Duties: Employee Self-Approval BLOCKED
       if (callerUserId === request.userId || callerUserId === request.employeeId) {
@@ -2375,11 +2572,14 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       if (!request) {
         return { ok: false, message: "未找到指定的请假申请记录" };
       }
+      if (isSelfServiceRole(sessionContext.role) && request.userId !== sessionContext.userId && request.employeeId !== sessionContext.userId) {
+        return { ok: false, message: "Forbidden: Cannot cancel another employee's leave", code: "EMPLOYEE_IDOR_BLOCKED" };
+      }
       if (request.status !== "approved") {
         return { ok: false, message: "仅已批准的请假申请可提交撤销申请" };
       }
 
-      const callerUserId = sessionContext?.userId || request.userId;
+      const callerUserId = sessionContext.userId;
       const requestedAt = nowISO();
       request.status = "cancellation_requested";
       request.cancellationReason = (reason || "").trim() || "员工申请撤销";
@@ -2388,7 +2588,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: callerUserId,
-        actorRole: sessionContext?.role || "employee",
+        actorRole: sessionContext.role,
         action: "LEAVE_CANCELLATION_REQUESTED",
         entityType: "leaveRequest",
         entityId: id,
@@ -2413,8 +2613,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         return { ok: false, message: "当前记录并非待审核的撤销申请" };
       }
 
-      const callerUserId = sessionContext?.userId || "admin";
-      const callerRole = sessionContext?.role || "admin";
+      const callerUserId = sessionContext.userId;
+      const callerRole = sessionContext.role;
 
       if (callerUserId === request.userId || callerUserId === request.employeeId) {
         return { ok: false, message: "审批失败：管理员或主管不能审批自己的撤销申请" };
@@ -2506,9 +2706,12 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       if (!request) {
         return { ok: false, message: "未找到指定的请假申请记录" };
       }
+      if (isSelfServiceRole(sessionContext.role) && request.userId !== sessionContext.userId && request.employeeId !== sessionContext.userId) {
+        return { ok: false, message: "Forbidden: Cannot cancel another employee's leave", code: "EMPLOYEE_IDOR_BLOCKED" };
+      }
 
-      const callerUserId = sessionContext?.userId;
-      const callerRole = sessionContext?.role || "employee";
+      const callerUserId = sessionContext.userId;
+      const callerRole = sessionContext.role;
 
       // Strict rule: Employee cannot directly cancel an approved leave
       if (callerRole === "employee" && request.status !== "pending") {
@@ -2568,9 +2771,12 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "submitOvertime": {
+      const scopedUser = resolveScopedUserId(sessionContext, command.payload?.userId || command.payload?.employeeId);
+      if (!scopedUser.ok) return scopedUser;
+      command = { ...command, payload: { ...command.payload, userId: scopedUser.userId } };
       ensureReviewerConfigured(db, "overtime");
       const input = command.payload || {};
-      const userId = input.userId || sessionContext?.userId;
+      const userId = input.userId || sessionContext.userId;
       if (!userId) {
         return { ok: false, message: "加班提交失败：缺少员工标识" };
       }
@@ -2615,7 +2821,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: userId,
-        actorRole: sessionContext?.role || "employee",
+        actorRole: sessionContext.role,
         action: "submit_overtime",
         entityType: "overtimeRequest",
         entityId: created.id,
@@ -2668,8 +2874,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       });
 
       addAuditLog(nextDb, {
-        actorUserId: reviewerId || sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: isAdjusted ? "adjust_overtime" : `review_overtime_${status}`,
         entityType: "overtimeRequest",
         entityId: id,
@@ -2685,7 +2891,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
           overtimePayCents,
           reviewerId,
           reviewNote: note,
-          adjustedBy: isAdjusted ? (reviewerId || sessionContext?.userId || "admin") : undefined,
+          adjustedBy: isAdjusted ? sessionContext.userId : undefined,
           adjustedAt: isAdjusted ? nowISO() : undefined,
           adjustmentReason: override?.adjustmentReason || (isAdjusted ? (note || "时长调整") : undefined),
         },
@@ -2706,10 +2912,10 @@ export async function applySharedCommand(db, command, sessionContext = null) {
               hours: Math.round((finalApprovedMinutes / 60) * 100) / 100,
               hourlyRateCents,
               overtimePayCents,
-              reviewerId: reviewerId || sessionContext?.userId || "admin",
+              reviewerId: sessionContext.userId,
               reviewNote: note,
               reviewedAtISO: nowISO(),
-              adjustedBy: isAdjusted ? (reviewerId || sessionContext?.userId || "admin") : item.adjustedBy,
+              adjustedBy: isAdjusted ? sessionContext.userId : item.adjustedBy,
               adjustedAt: isAdjusted ? nowISO() : item.adjustedAt,
               adjustmentReason: override?.adjustmentReason || (isAdjusted ? (note || "时长调整") : item.adjustmentReason),
             };
@@ -2751,8 +2957,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       attendance.regularMinutes = derived.regularMinutes;
 
       addAuditLog(nextDb, {
-        actorUserId: actorUserId || sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "manual_correct_attendance",
         entityType: "attendanceDaily",
         entityId: attendanceId,
@@ -2796,8 +3002,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: reviewerUserId || sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "confirm_attendance",
         entityType: "attendanceDaily",
         entityId: attendanceId,
@@ -2832,8 +3038,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         deductionRules: exists ? db.deductionRules.map(item => (item.id === rule.id ? rule : item)) : [rule, ...db.deductionRules],
       };
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: exists ? "update_deduction_rule" : "create_deduction_rule",
         entityType: "deductionRule",
         entityId: rule.id,
@@ -2849,8 +3055,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         deductionRules: db.deductionRules.filter(item => item.id !== id),
       };
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "delete_deduction_rule",
         entityType: "deductionRule",
         entityId: id,
@@ -2882,7 +3088,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         effectiveFrom,
         effectiveTo: effectiveTo || undefined,
         createdAtISO: existingIdx >= 0 ? nextDb.shiftSchedules[existingIdx].createdAtISO : nowTime,
-        createdBy: sessionContext?.userId || "admin",
+        createdBy: sessionContext.userId,
       };
 
       if (existingIdx >= 0) {
@@ -2892,8 +3098,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: existingIdx >= 0 ? "update_shift_schedule" : "create_shift_schedule",
         entityType: "shiftSchedule",
         entityId: scheduleId,
@@ -2913,8 +3119,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
       const removed = nextDb.shiftSchedules.splice(idx, 1)[0];
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "delete_shift_schedule",
         entityType: "shiftSchedule",
         entityId: id,
@@ -2941,8 +3147,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         },
       };
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "update_company_shift_config",
         entityType: "companyShiftConfig",
         before,
@@ -2995,8 +3201,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       });
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "update_payroll_item",
         entityType: "payrollItem",
         entityId: id,
@@ -3463,7 +3669,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         version: currentRun ? currentRun.version + 1 : 1,
         status: currentRun?.status === "LOCKED" || currentRun?.status === "PAID" ? currentRun.status : "CALCULATED",
         calculatedAtISO: nowISO(),
-        calculatedByUserId: sessionContext?.userId || "admin",
+        calculatedByUserId: sessionContext.userId,
         totalEmployees,
         totalGrossCents,
         totalDeductionsCents,
@@ -3479,8 +3685,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: command.type === "recalculatePayroll" ? "recalculate_payroll" : "generate_payroll",
         entityType: "payrollRun",
         entityId: monthISO,
@@ -3493,7 +3699,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "reviewPayroll": {
       const { monthISO, reviewNote } = command.payload;
       const nextDb = structuredClone(db);
-      const actorId = sessionContext?.userId || "admin";
+      const actorId = sessionContext.userId;
 
       nextDb.payrollRuns = (nextDb.payrollRuns || []).map(run => {
         if (run.monthISO === monthISO) {
@@ -3517,7 +3723,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: actorId,
-        actorRole: sessionContext?.role || "admin",
+        actorRole: sessionContext.role,
         action: "review_payroll",
         entityType: "payrollRun",
         entityId: monthISO,
@@ -3531,7 +3737,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "approvePayroll": {
       const { monthISO, approvalNote } = command.payload;
       const nextDb = structuredClone(db);
-      const actorId = sessionContext?.userId || "admin";
+      const actorId = sessionContext.userId;
 
       nextDb.payrollRuns = (nextDb.payrollRuns || []).map(run => {
         if (run.monthISO === monthISO) {
@@ -3555,7 +3761,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: actorId,
-        actorRole: sessionContext?.role || "admin",
+        actorRole: sessionContext.role,
         action: "approve_payroll",
         entityType: "payrollRun",
         entityId: monthISO,
@@ -3569,7 +3775,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "lockPayroll": {
       const { monthISO, payrollItemId, lockReason } = command.payload;
       const nextDb = structuredClone(db);
-      const actorId = sessionContext?.userId || "admin";
+      const actorId = sessionContext.userId;
 
       let lockedCount = 0;
       nextDb.payrollItems = nextDb.payrollItems.map(item => {
@@ -3605,7 +3811,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: actorId,
-        actorRole: sessionContext?.role || "admin",
+        actorRole: sessionContext.role,
         action: "lock_payroll",
         entityType: "payrollRun",
         entityId: monthISO || payrollItemId || "all",
@@ -3622,7 +3828,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         return { ok: false, message: "解锁必须填写原因 (Unlock Reason Required)" };
       }
       const nextDb = structuredClone(db);
-      const actorId = sessionContext?.userId || "admin";
+      const actorId = sessionContext.userId;
 
       let unlockedCount = 0;
       nextDb.payrollItems = nextDb.payrollItems.map(item => {
@@ -3658,7 +3864,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: actorId,
-        actorRole: sessionContext?.role || "admin",
+        actorRole: sessionContext.role,
         action: "unlock_payroll",
         entityType: "payrollRun",
         entityId: monthISO || payrollItemId || "all",
@@ -3672,7 +3878,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "payPayroll": {
       const { monthISO, paidNote } = command.payload;
       const nextDb = structuredClone(db);
-      const actorId = sessionContext?.userId || "admin";
+      const actorId = sessionContext.userId;
 
       nextDb.payrollRuns = (nextDb.payrollRuns || []).map(run => {
         if (run.monthISO === monthISO) {
@@ -3700,7 +3906,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: actorId,
-        actorRole: sessionContext?.role || "admin",
+        actorRole: sessionContext.role,
         action: "pay_payroll",
         entityType: "payrollRun",
         entityId: monthISO,
@@ -3760,7 +3966,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         adjustmentReason: adjustmentReason || manualReason || "手工添加细项",
         sourceType: sourceType || "MANUAL",
         sourceId: sourceId || undefined,
-        adjustedByUserId: sessionContext?.userId || "admin",
+        adjustedByUserId: sessionContext.userId,
         createdAtISO: nowISO(),
       };
 
@@ -3778,8 +3984,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       recalculatePayrollItemTotals(targetItem, itemLines);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "add_payroll_line_item",
         entityType: "payrollLineItem",
         entityId: newLineItem.id,
@@ -3821,7 +4027,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         targetLine.description = description;
       }
       targetLine.adjustmentReason = adjustmentReason || targetLine.adjustmentReason || "手工修改细项";
-      targetLine.adjustedByUserId = sessionContext?.userId || "admin";
+      targetLine.adjustedByUserId = sessionContext.userId;
       targetLine.updatedAtISO = nowISO();
 
       // Recalculate parent item
@@ -3831,8 +4037,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "update_payroll_line_item",
         entityType: "payrollLineItem",
         entityId: lineItemId,
@@ -3868,8 +4074,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "delete_payroll_line_item",
         entityType: "payrollLineItem",
         entityId: lineItemId,
@@ -3911,7 +4117,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         reason: reason || "假期折现发放工资 (Unused leave cash-out)",
         note: reason || "Unused leave cash-out",
         createdAtISO: nowISO(),
-        createdBy: sessionContext?.userId || "admin",
+        createdBy: sessionContext.userId,
       };
       nextDb.leaveTransactions.push(leaveTxn);
 
@@ -3942,7 +4148,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         manualReason: reason || "假期折现",
         sourceType: "LEAVE_LEDGER",
         sourceId: txnId,
-        adjustedByUserId: sessionContext?.userId || "admin",
+        adjustedByUserId: sessionContext.userId,
         createdAtISO: nowISO(),
       };
 
@@ -3957,8 +4163,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       recalculatePayrollItemTotals(targetItem, itemLines);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "cash_out_unused_leave",
         entityType: "payrollLineItem",
         entityId: newLineItem.id,
@@ -3975,8 +4181,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       nextDb.payrollAttendancePolicy = policy;
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "update_payroll_attendance_policy",
         entityType: "payrollAttendancePolicy",
         entityId: "global",
@@ -3987,7 +4193,10 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "markAnnouncementRead": {
-      const { announcementId, userId } = command.payload;
+      const { announcementId } = command.payload;
+      const scopedUser = resolveScopedUserId(sessionContext, command.payload?.userId);
+      if (!scopedUser.ok) return scopedUser;
+      const userId = scopedUser.userId;
       const exists = db.announcementReads.some(item => item.announcementId === announcementId && item.userId === userId);
       if (exists) {
         return okResult(db, null);
@@ -4010,9 +4219,15 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "markNotificationRead": {
-      const { id, userId } = command.payload;
+      const { id } = command.payload;
+      const scopedUser = resolveScopedUserId(sessionContext, command.payload?.userId);
+      if (!scopedUser.ok) return scopedUser;
+      const userId = scopedUser.userId;
       const nextDb = structuredClone(db);
       const item = nextDb.notifications?.find(notification => notification.id === id && notification.userId === userId);
+      if (!item && isSelfServiceRole(sessionContext.role)) {
+        return { ok: false, message: "Forbidden: Notification does not belong to current employee", code: "EMPLOYEE_IDOR_BLOCKED" };
+      }
       if (item) {
         item.isRead = true;
       }
@@ -4020,7 +4235,9 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "markAllNotificationsRead": {
-      const { userId } = command.payload;
+      const scopedUser = resolveScopedUserId(sessionContext, command.payload?.userId);
+      if (!scopedUser.ok) return scopedUser;
+      const userId = scopedUser.userId;
       const nextDb = structuredClone(db);
       nextDb.notifications = (nextDb.notifications ?? []).map(notification =>
         notification.userId === userId ? { ...notification, isRead: true } : notification,
@@ -4127,11 +4344,18 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "submitTaskCompletion": {
-      const { taskId, userId, submittedAtISO } = command.payload;
+      const { taskId, submittedAtISO } = command.payload;
+      const scopedUser = resolveScopedUserId(sessionContext, command.payload?.userId);
+      if (!scopedUser.ok) return scopedUser;
+      const userId = scopedUser.userId;
       const nextDb = structuredClone(db);
       const task = nextDb.tasks.find(item => item.id === taskId);
       if (!task) {
         throw new Error("task not found");
+      }
+      const isAssigned = (nextDb.taskAssignees || []).some(item => item.taskId === taskId && item.userId === userId);
+      if (isSelfServiceRole(sessionContext.role) && !isAssigned) {
+        return { ok: false, message: "Forbidden: Task does not belong to current employee", code: "EMPLOYEE_IDOR_BLOCKED" };
       }
 
       const fromStatus = task.status;
@@ -4196,7 +4420,10 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "evaluateSameDayTasksOnClockOut": {
-      const { userId, dateISO } = command.payload;
+      const scopedUser = resolveScopedUserId(sessionContext, command.payload?.userId);
+      if (!scopedUser.ok) return scopedUser;
+      const userId = scopedUser.userId;
+      const { dateISO } = command.payload;
       const month = dateISO.slice(0, 7);
       const settings = getPerformanceSettings(db);
       const relevantTasks = db.tasks.filter(item => {
@@ -4339,6 +4566,10 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
     case "toggleTaskDone": {
       const { taskId } = command.payload;
+      const isAssigned = (db.taskAssignees || []).some(item => item.taskId === taskId && item.userId === sessionContext.userId);
+      if (isSelfServiceRole(sessionContext.role) && !isAssigned) {
+        return { ok: false, message: "Forbidden: Task does not belong to current employee", code: "EMPLOYEE_IDOR_BLOCKED" };
+      }
       let toggledTask = null;
       const tasks = db.tasks.map(item => {
         if (item.id !== taskId) {
@@ -4368,7 +4599,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         return { ok: false, code: "invalid_input" };
       }
 
-      const admin = findSingleAdmin(db.users);
+      const admin = db.users.find(user => user.id === sessionContext.userId && ["owner", "admin"].includes(user.role));
       if (!admin) {
         return { ok: false, code: "admin_not_found" };
       }
@@ -4394,9 +4625,10 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         ...db,
         users: db.users.map(user => (user.id === admin.id ? updatedAdmin : user)),
       };
+      revokeUserSessions(nextDb, admin.id);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || admin.id,
+        actorUserId: sessionContext.userId,
         actorRole: "admin",
         action: "update_admin_credentials",
         entityType: "user",
@@ -4460,8 +4692,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: existing ? "update_social_security_policy" : "create_social_security_policy",
         entityType: "social_security_policy",
         entityId: nextPolicy.id,
@@ -4495,8 +4727,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       nextDb.socialSecurityPolicies = nextDb.socialSecurityPolicies.filter(p => p.id !== id);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "delete_social_security_policy",
         entityType: "social_security_policy",
         entityId: id,
@@ -4544,8 +4776,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: existing ? "update_employee_tax_profile" : "create_employee_tax_profile",
         entityType: "employee_tax_profile",
         entityId: nextProfile.userId,
@@ -4611,8 +4843,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: existing ? "update_thailand_tax_policy" : "create_thailand_tax_policy",
         entityType: "thailand_tax_policy",
         entityId: nextPolicy.id,
@@ -4646,8 +4878,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       nextDb.thailandTaxPolicies = nextDb.thailandTaxPolicies.filter(p => p.id !== id);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "delete_thailand_tax_policy",
         entityType: "thailand_tax_policy",
         entityId: id,
@@ -4723,8 +4955,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "issue_official_payslip",
         entityType: "payslip",
         entityId: officialPayslip.id,
@@ -4759,8 +4991,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       target.voidedReason = reason || "财务作废";
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "void_payslip",
         entityType: "payslip",
         entityId: id,
@@ -4890,8 +5122,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "batch_issue_payslips",
         entityType: "payslip",
         entityId: monthISO,
@@ -4936,8 +5168,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       nextDb.attendanceLocations.push(newLocation);
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "ATTENDANCE_LOCATION_CREATED",
         entityType: "attendanceLocation",
         entityId: newLocation.id,
@@ -4980,8 +5212,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       nextDb.attendanceLocations[targetIndex] = updated;
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "ATTENDANCE_LOCATION_UPDATED",
         entityType: "attendanceLocation",
         entityId: id,
@@ -5010,8 +5242,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       target.updatedAtISO = nowISO();
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: isActive ? "ATTENDANCE_LOCATION_ENABLED" : "ATTENDANCE_LOCATION_DISABLED",
         entityType: "attendanceLocation",
         entityId: id,
@@ -5039,8 +5271,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       target.updatedAtISO = nowISO();
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "ATTENDANCE_LOCATION_DISABLED",
         entityType: "attendanceLocation",
         entityId: id,
@@ -5073,8 +5305,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         : undefined;
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "EMPLOYEE_LOCATION_ASSIGNMENT_CHANGED",
         entityType: "user",
         entityId: userId,
@@ -5138,7 +5370,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         companyLogo: companyLogo || undefined,
         socialSecurityEmployerNumber: socialSecurityEmployerNumber?.trim() || undefined,
         updatedAtISO: nowISO(),
-        updatedByUserId: sessionContext?.userId || "admin",
+        updatedByUserId: sessionContext.userId,
       };
 
       nextDb.companyProfile = updatedProfile;
@@ -5155,8 +5387,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
-        actorRole: sessionContext?.role || "admin",
+        actorUserId: sessionContext.userId,
+        actorRole: sessionContext.role,
         action: "COMPANY_PROFILE_UPDATED",
         entityType: "companyProfile",
         entityId: "main",
@@ -5169,7 +5401,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "saveHandbookDraft": {
-      const callerRole = sessionContext?.role || "admin";
+      const callerRole = sessionContext.role;
       if (callerRole !== "admin") {
         return { ok: false, message: "仅管理员有权编辑和保存员工守则草稿" };
       }
@@ -5187,13 +5419,13 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         changeSummaryTh: input.changeSummaryTh || "",
         sections: Array.isArray(input.sections) && input.sections.length > 0 ? input.sections : structuredClone(DEFAULT_HANDBOOK_SECTIONS),
         updatedAtISO: nowISO(),
-        updatedByUserId: sessionContext?.userId || "admin",
+        updatedByUserId: sessionContext.userId,
       };
 
       nextDb.handbookDraft = draft;
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
+        actorUserId: sessionContext.userId,
         actorRole: "admin",
         action: "HANDBOOK_DRAFT_UPDATED",
         entityType: "handbookDraft",
@@ -5211,7 +5443,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "publishHandbookVersion": {
-      const callerRole = sessionContext?.role || "admin";
+      const callerRole = sessionContext.role;
       if (callerRole !== "admin") {
         return { ok: false, message: "仅管理员有权发布员工守则新版本" };
       }
@@ -5250,8 +5482,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         changeSummaryTh: changeSummaryTh?.trim() || undefined,
         sections: structuredClone(sections),
         publishedAtISO: nowISO(),
-        publishedBy: sessionContext?.username || "admin",
-        publishedByUserId: sessionContext?.userId || "admin",
+        publishedBy: sessionContext.userId,
+        publishedByUserId: sessionContext.userId,
         createdAtISO: nowISO(),
       };
 
@@ -5269,7 +5501,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }));
 
       addAuditLog(nextDb, {
-        actorUserId: sessionContext?.userId || "admin",
+        actorUserId: sessionContext.userId,
         actorRole: "admin",
         action: "HANDBOOK_VERSION_PUBLISHED",
         entityType: "handbookVersion",
@@ -5309,7 +5541,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         return { ok: false, message: "未找到指定的员工守则版本" };
       }
 
-      const currentUserId = sessionContext?.userId;
+      const currentUserId = sessionContext.userId;
       if (!currentUserId) {
         return { ok: false, message: "未登录用户无法确认员工守则" };
       }
@@ -5330,15 +5562,15 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         handbookVersionId: targetVersion.id,
         handbookVersion: targetVersion.version,
         acknowledgedAtISO: nowISO(),
-        ip: sessionContext?.ip || undefined,
-        userAgent: sessionContext?.userAgent || undefined,
+        ip: sessionContext.ip || undefined,
+        userAgent: sessionContext.userAgent || undefined,
       };
 
       nextDb.handbookAcknowledgements.unshift(ack);
 
       addAuditLog(nextDb, {
         actorUserId: currentUserId,
-        actorRole: sessionContext?.role || "employee",
+        actorRole: sessionContext.role,
         action: "HANDBOOK_ACKNOWLEDGED",
         entityType: "handbookAcknowledgement",
         entityId: ack.id,

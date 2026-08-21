@@ -7,6 +7,13 @@ import { join, resolve } from "node:path";
 import { createSeedDb } from "../src/data/seedDb.js";
 import { createLoginTestDb } from "./helpers/testDbFixtures.js";
 import { createHrServer } from "../scripts/serve-dist.mjs";
+import { createSession } from "../scripts/server/security.mjs";
+
+function createAdminToken(db: any) {
+  const admin = db.users.find((user: any) => user.role === "admin" && user.status === "active");
+  assert.ok(admin);
+  return createSession(db, admin).token;
+}
 
 const DB_STORE_PATH = resolve(process.cwd(), "src", "stores", "dbStore.ts");
 
@@ -83,6 +90,7 @@ test("shared api responses disable HTTP caching for snapshot and command routes"
   await server.listen(0);
   const port = server.address().port;
   const seed = createSeedDb();
+  const token = createAdminToken(seed);
 
   await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
     method: "POST",
@@ -90,13 +98,13 @@ test("shared api responses disable HTTP caching for snapshot and command routes"
     body: JSON.stringify({ db: seed }),
   });
 
-  const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+  const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
   assert.equal(snapshotRes.status, 200);
   assert.equal(snapshotRes.headers.get("cache-control"), "no-store, no-cache, must-revalidate");
 
   const commandRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "upsertTask",
       payload: {
@@ -188,10 +196,11 @@ test("db command updates shared users and snapshot returns the new value", async
   await server.listen(0);
   const port = server.address().port;
   const seed = createSeedDb();
+  const token = createAdminToken(seed);
 
   await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({ db: seed }),
   });
 
@@ -200,7 +209,7 @@ test("db command updates shared users and snapshot returns the new value", async
 
   const commandRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "upsertEmployee",
       payload: { ...employee, name: "共享版员工A" },
@@ -210,7 +219,7 @@ test("db command updates shared users and snapshot returns the new value", async
   assert.equal(commandRes.status, 200);
   assert.equal(commandJson.ok, true);
 
-  const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+  const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
   const snapshotJson = await snapshotRes.json();
   assert.equal(snapshotRes.status, 200);
   assert.equal(snapshotJson.db.users.find(item => item.id === employee.id)?.name, "共享版员工A");
@@ -226,16 +235,17 @@ test("db command rejects unsupported command types", async () => {
   await server.listen(0);
   const port = server.address().port;
   const seed = createSeedDb();
+  const token = createAdminToken(seed);
 
   await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({ db: seed }),
   });
 
   const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "unsupported-command",
       payload: {},
@@ -258,18 +268,19 @@ test("announcement commands persist create-read-delete changes through shared db
   await server.listen(0);
   const port = server.address().port;
   const seed = createSeedDb();
+  const token = createAdminToken(seed);
   const employee = seed.users.find(item => item.role === "employee");
   assert.ok(employee);
 
   await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({ db: seed }),
   });
 
   const createRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "upsertAnnouncement",
       payload: {
@@ -289,7 +300,7 @@ test("announcement commands persist create-read-delete changes through shared db
 
   const readRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "markAnnouncementRead",
       payload: {
@@ -302,7 +313,7 @@ test("announcement commands persist create-read-delete changes through shared db
   assert.equal(readRes.status, 200);
   assert.equal(readJson.ok, true);
 
-  const afterReadRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+  const afterReadRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
   const afterReadJson = await afterReadRes.json();
   assert.equal(afterReadRes.status, 200);
   assert.equal(afterReadJson.db.announcements.some(item => item.id === createdAnnouncementId), true);
@@ -315,7 +326,7 @@ test("announcement commands persist create-read-delete changes through shared db
 
   const deleteRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "deleteAnnouncement",
       payload: {
@@ -327,7 +338,7 @@ test("announcement commands persist create-read-delete changes through shared db
   assert.equal(deleteRes.status, 200);
   assert.equal(deleteJson.ok, true);
 
-  const afterDeleteRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+  const afterDeleteRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
   const afterDeleteJson = await afterDeleteRes.json();
   assert.equal(afterDeleteRes.status, 200);
   assert.equal(afterDeleteJson.db.announcements.some(item => item.id === createdAnnouncementId), false);
@@ -344,16 +355,17 @@ test("task commands persist create-toggle-delete changes through shared db", asy
   await server.listen(0);
   const port = server.address().port;
   const seed = createSeedDb();
+  const token = createAdminToken(seed);
 
   await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({ db: seed }),
   });
 
   const createRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "upsertTask",
       payload: {
@@ -378,7 +390,7 @@ test("task commands persist create-toggle-delete changes through shared db", asy
 
   const toggleRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "toggleTaskDone",
       payload: {
@@ -390,7 +402,7 @@ test("task commands persist create-toggle-delete changes through shared db", asy
   assert.equal(toggleRes.status, 200);
   assert.equal(toggleJson.ok, true);
 
-  const afterToggleRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+  const afterToggleRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
   const afterToggleJson = await afterToggleRes.json();
   assert.equal(afterToggleRes.status, 200);
   assert.equal(afterToggleJson.db.tasks.find(item => item.id === createdTaskId)?.status, "done");
@@ -399,7 +411,7 @@ test("task commands persist create-toggle-delete changes through shared db", asy
 
   const deleteRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({
       type: "deleteTask",
       payload: {
@@ -411,7 +423,7 @@ test("task commands persist create-toggle-delete changes through shared db", asy
   assert.equal(deleteRes.status, 200);
   assert.equal(deleteJson.ok, true);
 
-  const afterDeleteRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+  const afterDeleteRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
   const afterDeleteJson = await afterDeleteRes.json();
   assert.equal(afterDeleteRes.status, 200);
   assert.equal(afterDeleteJson.db.tasks.some(item => item.id === createdTaskId), false);

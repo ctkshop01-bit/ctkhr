@@ -9,10 +9,21 @@ import { createHrServer } from "../scripts/serve-dist.mjs";
 
 const DB_STORE_PATH = resolve(process.cwd(), "src", "stores", "dbStore.ts");
 
+async function loginAdmin(port: number) {
+  const response = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "admin", password: "123456" }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).token as string;
+}
+
 test("task submit and review commands update lifecycle fields", async () => {
   const root = await mkdtemp(join(tmpdir(), "hr-performance-task-"));
   const server = createHrServer({ dataFilePath: join(root, "app-db.json") });
   const db = createSeedDb();
+  db.users.find(user => user.role === "admin")!.passwordHash = "123456";
   db.tasks = [
     {
       id: "tsk_same_day",
@@ -34,10 +45,11 @@ test("task submit and review commands update lifecycle fields", async () => {
       body: JSON.stringify({ db }),
     });
     assert.equal(importRes.status, 200);
+    const token = await loginAdmin(port);
 
     const submitRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({
         type: "submitTaskCompletion",
         payload: {
@@ -56,7 +68,7 @@ test("task submit and review commands update lifecycle fields", async () => {
 
     const reviewRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({
         type: "reviewTaskCompletion",
         payload: {
@@ -69,7 +81,7 @@ test("task submit and review commands update lifecycle fields", async () => {
     });
     assert.equal(reviewRes.status, 200);
 
-    const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+    const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
     const snapshotJson = await snapshotRes.json();
     const task = snapshotJson.db.tasks.find((item: { id: string }) => item.id === "tsk_same_day");
 

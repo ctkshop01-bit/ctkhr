@@ -107,7 +107,7 @@ export default function PrintPayslip() {
               : "คุณไม่มีสิทธิ์เข้าถึงสลิปเงินเดือนของพนักงานท่านอื่น โปรดเข้าสู่ระบบด้วยบัญชีที่ถูกต้อง"}
           </p>
           <div className="mt-6">
-            <Button variant="primary" onClick={() => navigate(role === "admin" ? "/admin/payroll" : "/app/payslip")}>
+            <Button variant="primary" onClick={() => navigate(role === "owner" || role === "admin" ? "/admin/payroll" : "/app/payslip")}>
               <ArrowLeft className="h-4 w-4 mr-1.5" />
               {t("payslip.backToApp")}
             </Button>
@@ -133,7 +133,7 @@ export default function PrintPayslip() {
               : "สลิปเงินเดือนงวดนี้อาจยังไม่ได้คำนวณหรือถูกลบออก"}
           </p>
           <div className="mt-6">
-            <Button variant="primary" onClick={() => navigate(role === "admin" ? "/admin/payroll" : "/app/payslip")}>
+            <Button variant="primary" onClick={() => navigate(role === "owner" || role === "admin" ? "/admin/payroll" : "/app/payslip")}>
               <ArrowLeft className="h-4 w-4 mr-1.5" />
               {t("payslip.backToApp")}
             </Button>
@@ -152,7 +152,7 @@ export default function PrintPayslip() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate(role === "admin" ? "/admin/payroll" : "/app/payslip")}
+              onClick={() => navigate(role === "owner" || role === "admin" ? "/admin/payroll" : "/app/payslip")}
               className="text-xs"
             >
               <ArrowLeft className="h-4 w-4 mr-1" />

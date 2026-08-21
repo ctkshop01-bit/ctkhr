@@ -5,11 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSeedDb } from "../src/data/seedDb.js";
 import { createHrServer } from "../scripts/serve-dist.mjs";
+import { createSession } from "../scripts/server/security.mjs";
 
 test("task submit and review commands append task review logs", async () => {
   const root = await mkdtemp(join(tmpdir(), "hr-task-review-log-"));
   const server = createHrServer({ dataFilePath: join(root, "app-db.json") });
   const db = createSeedDb();
+  const admin = db.users.find(user => user.role === "admin")!;
+  const token = createSession(db, admin).token;
 
   db.tasks = [
     {
@@ -28,14 +31,14 @@ test("task submit and review commands append task review logs", async () => {
   try {
     const importRes = await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ db }),
     });
     assert.equal(importRes.status, 200);
 
     const submitRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({
         type: "submitTaskCompletion",
         payload: {
@@ -49,7 +52,7 @@ test("task submit and review commands append task review logs", async () => {
 
     const reviewRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({
         type: "reviewTaskCompletion",
         payload: {
@@ -62,7 +65,7 @@ test("task submit and review commands append task review logs", async () => {
     });
     assert.equal(reviewRes.status, 200);
 
-    const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+    const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(snapshotRes.status, 200);
     const snapshotJson = await snapshotRes.json();
 
@@ -83,6 +86,8 @@ test("task confirm clears stale return reason after resubmission", async () => {
   const root = await mkdtemp(join(tmpdir(), "hr-task-review-confirm-"));
   const server = createHrServer({ dataFilePath: join(root, "app-db.json") });
   const db = createSeedDb();
+  const admin = db.users.find(user => user.role === "admin")!;
+  const token = createSession(db, admin).token;
 
   db.tasks = [
     {
@@ -101,7 +106,7 @@ test("task confirm clears stale return reason after resubmission", async () => {
   try {
     const importRes = await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ db }),
     });
     assert.equal(importRes.status, 200);
@@ -143,13 +148,13 @@ test("task confirm clears stale return reason after resubmission", async () => {
     ]) {
       const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify(command),
       });
       assert.equal(res.status, 200);
     }
 
-    const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+    const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(snapshotRes.status, 200);
     const snapshotJson = await snapshotRes.json();
     const task = snapshotJson.db.tasks.find((item: { id: string }) => item.id === "tsk_confirm_1");

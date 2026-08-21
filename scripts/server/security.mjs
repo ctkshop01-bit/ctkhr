@@ -55,6 +55,24 @@ export function sanitizeUser(user) {
   return safeUser;
 }
 
+function sanitizeDirectoryUser(user) {
+  if (!user) return null;
+  const {
+    id,
+    employeeNo,
+    name,
+    nameTh,
+    nameZh,
+    nameEn,
+    role,
+    department,
+    title,
+    status,
+    photoUrl,
+  } = user;
+  return { id, employeeNo, name, nameTh, nameZh, nameEn, role, department, title, status, photoUrl };
+}
+
 export function synthesizeLineItemsForPayrollItem(item, existingLineItems = []) {
   const itemLineItems = (existingLineItems || []).filter(li => li.payrollItemId === item.id);
   if (itemLineItems.length > 0) {
@@ -158,7 +176,7 @@ export function sanitizeDb(db, sessionContext = null) {
       lineItems: synthesizeLineItemsForPayrollItem(item, rawLineItems),
     }));
 
-  if (!sessionContext || sessionContext.role === "admin") {
+  if (sessionContext?.role === "owner") {
     return {
       ...dbWithoutSessions,
       users: sanitizedUsers,
@@ -170,41 +188,41 @@ export function sanitizeDb(db, sessionContext = null) {
     };
   }
 
-  const userId = sessionContext.userId;
-  const userRole = sessionContext.role;
-
-  if (userRole === "manager") {
-    const filteredPayrollItems = attachLineItems(
-      (dbWithoutSessions.payrollItems || []).filter(p => p.userId === userId || true),
-    );
-    const validPayrollIds = new Set(filteredPayrollItems.map(p => p.id));
+  if (sessionContext?.role === "admin") {
     return {
       ...dbWithoutSessions,
       users: sanitizedUsers,
-      attendanceDaily: (dbWithoutSessions.attendanceDaily || []).filter(a => a.userId === userId || true),
-      leaveRequests: (dbWithoutSessions.leaveRequests || []).filter(l => l.userId === userId || true),
-      overtimeRequests: (dbWithoutSessions.overtimeRequests || []).filter(o => o.userId === userId || true),
-      payrollItems: filteredPayrollItems,
-      payrollLineItems: rawLineItems.filter(li => validPayrollIds.has(li.payrollItemId) || li.userId === userId),
-      notifications: (dbWithoutSessions.notifications || []).filter(n => n.userId === userId),
-      leaveBalances: (dbWithoutSessions.leaveBalances || []).filter(b => b.userId === userId),
-      performanceEvents: (dbWithoutSessions.performanceEvents || []).filter(p => p.userId === userId),
-      performanceWarnings: (dbWithoutSessions.performanceWarnings || []).filter(w => w.userId === userId),
-      performanceMonthlySummaries: (dbWithoutSessions.performanceMonthlySummaries || []).filter(p => p.userId === userId),
+      auditLogs: [],
+      payrollItems: attachLineItems(dbWithoutSessions.payrollItems),
+      payrollLineItems: rawLineItems,
       handbookVersions: dbWithoutSessions.handbookVersions || [],
-      handbookDraft: null,
-      handbookAcknowledgements: (dbWithoutSessions.handbookAcknowledgements || []).filter(a => a.userId === userId || a.employeeId === userId),
+      handbookDraft: dbWithoutSessions.handbookDraft || null,
+      handbookAcknowledgements: dbWithoutSessions.handbookAcknowledgements || [],
     };
   }
 
-  // Employee scope
+  if (!sessionContext || !["employee", "manager"].includes(sessionContext.role)) {
+    return {};
+  }
+
+  // Employee and manager use the same minimum self-service projection until a
+  // formal manager permission model is approved.
+  const userId = sessionContext.userId;
   const filteredPayrollItems = attachLineItems(
     (dbWithoutSessions.payrollItems || []).filter(p => p.userId === userId),
   );
   const validPayrollIds = new Set(filteredPayrollItems.map(p => p.id));
+  const ownTaskAssignees = (dbWithoutSessions.taskAssignees || []).filter(a => a.userId === userId);
+  const ownTaskIds = new Set(ownTaskAssignees.map(a => a.taskId));
   return {
-    ...dbWithoutSessions,
-    users: sanitizedUsers,
+    users: (dbWithoutSessions.users || []).map(user =>
+      user.id === userId ? sanitizeUser(user) : sanitizeDirectoryUser(user)
+    ).filter(Boolean),
+    companyProfile: dbWithoutSessions.companyProfile || null,
+    attendanceLocations: dbWithoutSessions.attendanceLocations || [],
+    companyShiftConfig: dbWithoutSessions.companyShiftConfig || null,
+    shiftSchedules: (dbWithoutSessions.shiftSchedules || []).filter(s => s.userId === userId),
+    clockEvents: (dbWithoutSessions.clockEvents || []).filter(e => e.userId === userId),
     attendanceDaily: (dbWithoutSessions.attendanceDaily || []).filter(a => a.userId === userId),
     leaveRequests: (dbWithoutSessions.leaveRequests || []).filter(l => l.userId === userId),
     overtimeRequests: (dbWithoutSessions.overtimeRequests || []).filter(o => o.userId === userId),
@@ -215,6 +233,14 @@ export function sanitizeDb(db, sessionContext = null) {
     performanceEvents: (dbWithoutSessions.performanceEvents || []).filter(p => p.userId === userId),
     performanceWarnings: (dbWithoutSessions.performanceWarnings || []).filter(w => w.userId === userId),
     performanceMonthlySummaries: (dbWithoutSessions.performanceMonthlySummaries || []).filter(p => p.userId === userId),
+    performanceSettings: dbWithoutSessions.performanceSettings || null,
+    announcements: (dbWithoutSessions.announcements || []).filter(a => a.status !== "draft"),
+    announcementReads: (dbWithoutSessions.announcementReads || []).filter(a => a.userId === userId),
+    tasks: (dbWithoutSessions.tasks || []).filter(t => ownTaskIds.has(t.id)),
+    taskAssignees: ownTaskAssignees,
+    taskReviewLogs: (dbWithoutSessions.taskReviewLogs || []).filter(r => ownTaskIds.has(r.taskId) && (!r.userId || r.userId === userId)),
+    payslips: (dbWithoutSessions.payslips || []).filter(p => p.userId === userId),
+    payslipItems: (dbWithoutSessions.payslipItems || []).filter(p => p.userId === userId),
     handbookVersions: dbWithoutSessions.handbookVersions || [],
     handbookDraft: null,
     handbookAcknowledgements: (dbWithoutSessions.handbookAcknowledgements || []).filter(a => a.userId === userId || a.employeeId === userId),
@@ -303,8 +329,25 @@ export function validateSession(db, token) {
     return null;
   }
 
+  const currentUser = (db.users || []).find(user => user.id === session.userId);
+  if (!currentUser || currentUser.status !== "active" || currentUser.role !== session.role) {
+    session.revokedAt = true;
+    session.revokedAtISO = now.toISOString();
+    return null;
+  }
+
   session.lastSeenAtISO = now.toISOString();
   return session;
+}
+
+export function revokeUserSessions(db, userId) {
+  const nowISO = new Date().toISOString();
+  for (const session of db.sessions || []) {
+    if (session.userId === userId && !session.revokedAt) {
+      session.revokedAt = true;
+      session.revokedAtISO = nowISO;
+    }
+  }
 }
 
 export function revokeSession(db, tokenOrHash) {

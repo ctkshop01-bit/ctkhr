@@ -7,7 +7,13 @@ import {
   sanitizeDb,
   validateGeoLocation,
 } from "../scripts/server/security.mjs";
-import { loginWithSharedDb, applySharedCommand } from "../scripts/server/app-db-commands.mjs";
+import { loginWithSharedDb, applySharedCommand as applyAuthorizedCommand } from "../scripts/server/app-db-commands.mjs";
+
+const applySharedCommand = (db: any, command: any, context?: any) => applyAuthorizedCommand(
+  db,
+  command,
+  context || { userId: db.users.find((user: any) => user.role === "admin")?.id, role: "admin" },
+);
 import { createSeedDb } from "../src/data/seedDb.js";
 
 test("argon2id password hashing and verification works", async () => {
@@ -37,7 +43,8 @@ test("sensitive user fields are completely stripped from sanitizeUser and saniti
   const db = createSeedDb();
   assert.equal(typeof db.users[0].passwordHash, "string");
 
-  const sanitized = sanitizeDb(db);
+  const admin = db.users.find(user => user.role === "admin")!;
+  const sanitized = sanitizeDb(db, { userId: admin.id, role: "admin" });
   for (const user of sanitized.users) {
     assert.equal(user.passwordHash, undefined);
     assert.equal(user.password, undefined);

@@ -6,15 +6,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSeedDb } from "../src/data/seedDb.js";
 import { createHrServer } from "../scripts/serve-dist.mjs";
+import { createSession } from "../scripts/server/security.mjs";
 
 async function startServer(db: Record<string, unknown>) {
+  const users = (db as any).users || [];
+  const admin = users.find((user: any) => user.role === "admin" && user.status === "active");
+  const employee = users.find((user: any) => user.role === "employee" && user.status === "active");
+  const adminToken = admin ? createSession(db as any, admin).token : "";
+  const employeeToken = employee ? createSession(db as any, employee).token : "";
   const root = await mkdtemp(join(tmpdir(), "hr-approval-"));
   const dataFilePath = join(root, "app-db.json");
   writeFileSync(dataFilePath, JSON.stringify(db, null, 2));
   const server = createHrServer({ dataFilePath });
   await server.listen(0);
   const port = (server.address() as { port: number }).port;
-  return { server, port, dataFilePath };
+  return { server, port, dataFilePath, adminToken, employeeToken };
 }
 
 test("submitLeave rejects when leave reviewer is not configured", async () => {
@@ -27,12 +33,12 @@ test("submitLeave rejects when leave reviewer is not configured", async () => {
     attendanceReviewerUserId: null,
   };
 
-  const { server, port } = await startServer(db);
+  const { server, port, employeeToken } = await startServer(db);
 
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${employeeToken}` },
       body: JSON.stringify({
         type: "submitLeave",
         payload: {
@@ -67,12 +73,12 @@ test("submitOvertime rejects when overtime reviewer is not configured", async ()
     attendanceReviewerUserId: reviewer.id,
   };
 
-  const { server, port } = await startServer(db);
+  const { server, port, employeeToken } = await startServer(db);
 
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${employeeToken}` },
       body: JSON.stringify({
         type: "submitOvertime",
         payload: {
@@ -98,12 +104,12 @@ test("updateApprovalSettings persists reviewer ids into shared db", async () => 
   const activeReviewer = db.users.find(user => user.status === "active" && user.role === "employee");
   assert.ok(activeReviewer);
 
-  const { server, port, dataFilePath } = await startServer(db);
+  const { server, port, dataFilePath, adminToken } = await startServer(db);
 
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
         type: "updateApprovalSettings",
         payload: {
@@ -152,12 +158,12 @@ test("reviewLeave writes approval log entry", async () => {
   ];
   db.approvalLogs = [];
 
-  const { server, port, dataFilePath } = await startServer(db);
+  const { server, port, dataFilePath, adminToken } = await startServer(db);
 
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
         type: "reviewLeave",
         payload: {
@@ -206,12 +212,12 @@ test("confirmAttendance writes approval log entry with configured attendance rev
   ];
   db.approvalLogs = [];
 
-  const { server, port, dataFilePath } = await startServer(db);
+  const { server, port, dataFilePath, adminToken } = await startServer(db);
 
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
         type: "confirmAttendance",
         payload: {

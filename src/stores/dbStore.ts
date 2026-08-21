@@ -52,6 +52,10 @@ type DbActions = {
     newUsername: string;
     newPassword: string;
   }) => Promise<{ ok: true } | { ok: false; code: string }>;
+  upsertAdminAccount: (input: { id?: string; username: string; name: string; password?: string; status?: UserStatus }) => Promise<User>;
+  setPrivilegedAccountStatus: (userId: string, status: UserStatus) => Promise<User>;
+  changePrivilegedAccountRole: (userId: string, role: "owner" | "admin") => Promise<User>;
+  resetPrivilegedAccountPassword: (userId: string, newPassword: string) => Promise<void>;
   getUserById: (userId: string) => User | undefined;
   listEmployees: () => User[];
   upsertEmployee: (
@@ -227,13 +231,22 @@ async function hashIfNeeded(input: string) {
 }
 
 export const useDbStore = create<DbStore>()((set, get) => {
+  const replaceDbData = (nextDb: AppDb) => {
+    set(current => {
+      const actions = Object.fromEntries(
+        Object.entries(current).filter(([, value]) => typeof value === "function"),
+      ) as DbActions;
+      return { ...actions, ...nextDb } as DbStore;
+    }, true);
+  };
+
   const syncDbFromCommand = async <T>(command: unknown, fallbackMessage = "共享命令执行失败") => {
     const result = await runSharedCommand<T>(command);
     if (!result.ok) {
       throw new Error(("message" in result ? result.message : undefined) ?? fallbackMessage);
     }
 
-    set(() => result.db);
+    replaceDbData(result.db);
     return result.result;
   };
 
@@ -247,7 +260,7 @@ export const useDbStore = create<DbStore>()((set, get) => {
         if (!snapshot.ok) {
           throw new Error(("message" in snapshot ? snapshot.message : undefined) ?? "共享数据未初始化");
         }
-        set(() => snapshot.db);
+        replaceDbData(snapshot.db);
       },
 
       login: async (username, password) => {
@@ -267,6 +280,28 @@ export const useDbStore = create<DbStore>()((set, get) => {
         }
         set(() => res.db);
         return { ok: true };
+      },
+
+      upsertAdminAccount: async input => syncDbFromCommand<User>(
+        { type: "upsertAdminAccount", payload: input },
+        "管理员账号保存失败",
+      ),
+
+      setPrivilegedAccountStatus: async (userId, status) => syncDbFromCommand<User>(
+        { type: "setPrivilegedAccountStatus", payload: { userId, status } },
+        "管理员状态更新失败",
+      ),
+
+      changePrivilegedAccountRole: async (userId, role) => syncDbFromCommand<User>(
+        { type: "changePrivilegedAccountRole", payload: { userId, role } },
+        "最高权限角色更新失败",
+      ),
+
+      resetPrivilegedAccountPassword: async (userId, newPassword) => {
+        await syncDbFromCommand<{ success: boolean }>(
+          { type: "resetPrivilegedAccountPassword", payload: { userId, newPassword } },
+          "管理员密码重置失败",
+        );
       },
 
       getUserById: (userId: string) => get().users.find(u => u.id === userId),
@@ -943,7 +978,7 @@ export const useDbStore = create<DbStore>()((set, get) => {
 });
 
 export function canAccess(role: UserRole, path: string) {
-  if (path.startsWith("/admin")) return role === "admin";
+  if (path.startsWith("/admin")) return role === "owner" || role === "admin";
   if (path.startsWith("/app")) return role === "employee";
   return true;
 }

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applySharedCommand } from "../scripts/server/app-db-commands.mjs";
+import { applySharedCommand as applyAuthorizedCommand } from "../scripts/server/app-db-commands.mjs";
+
+const applySharedCommand = (db: any, command: any, context?: any) => applyAuthorizedCommand(
+  db,
+  command,
+  context || { userId: db.users.find((user: any) => user.role === "admin")?.id, role: "admin" },
+);
 import { createSeedDb } from "../src/data/seedDb.js";
 
 test("generatePayroll applies payroll policy leave and missing deductions on top of rule-based deductions", async () => {

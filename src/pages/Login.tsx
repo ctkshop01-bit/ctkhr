@@ -66,7 +66,7 @@ export default function Login() {
     }
   };
 
-  if (token) return <Navigate to={from ?? (role === "admin" ? "/admin" : "/app")} replace />;
+  if (token) return <Navigate to={from ?? (role === "owner" || role === "admin" ? "/admin" : "/app")} replace />;
 
   return (
     <div className="relative isolate min-h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">

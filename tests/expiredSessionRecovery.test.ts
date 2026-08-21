@@ -17,8 +17,8 @@ describe("P0 Expired Session Recovery & Auth Precedence", () => {
   });
 
   test("1. resolveSessionContext resolves valid Bearer token and ignores invalid cookie", () => {
-    const mockUser = { id: "u_emp1", role: "employee", name: "Worker One" };
-    const db = { sessions: [], auditLogs: [] };
+    const mockUser = { id: "u_emp1", role: "employee", name: "Worker One", status: "active" };
+    const db = { sessions: [], auditLogs: [], users: [mockUser] };
     
     // Create valid session for Bearer
     const validSession = createSession(db, mockUser, "127.0.0.1", "TestAgent");
@@ -53,8 +53,8 @@ describe("P0 Expired Session Recovery & Auth Precedence", () => {
   });
 
   test("3. resolveSessionContext falls back to valid Cookie if Bearer is absent", () => {
-    const mockUser = { id: "u_admin", role: "admin", name: "Admin Boss" };
-    const db = { sessions: [], auditLogs: [] };
+    const mockUser = { id: "u_admin", role: "admin", name: "Admin Boss", status: "active" };
+    const db = { sessions: [], auditLogs: [], users: [mockUser] };
     
     const validSession = createSession(db, mockUser, "127.0.0.1", "TestAgent");
     const validToken = validSession.token;
@@ -114,4 +114,3 @@ describe("P0 Expired Session Recovery & Auth Precedence", () => {
     assert.equal(db.sessions[0].revokedAt, true);
   });
 });
-

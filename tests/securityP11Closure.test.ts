@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleApiRequest } from "../scripts/server/http-api.mjs";
 import { ensureSharedDbFile, saveSharedDb } from "../scripts/server/app-db-file.mjs";
-import { applySharedCommand } from "../scripts/server/app-db-commands.mjs";
+import { applySharedCommand as applyAuthorizedCommand } from "../scripts/server/app-db-commands.mjs";
+
+const applySharedCommand = (db: any, command: any, context?: any) => applyAuthorizedCommand(
+  db,
+  command,
+  context || { userId: db.users.find((user: any) => user.role === "admin")?.id, role: "admin" },
+);
 import { createSeedDb } from "../src/data/seedDb.js";
 import type { AppDb, AuditLog } from "../src/types/domain.js";
 

@@ -96,7 +96,7 @@ export default function RequireAuth({ role, allowedRoles }: RequireAuthProps) {
   }, [allowed, loadSharedSnapshot, token, t]);
 
   if (!token) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  if (!allowed) return <Navigate to={currentRole === "admin" ? "/admin" : "/app"} replace />;
+  if (!allowed) return <Navigate to={currentRole === "owner" || currentRole === "admin" ? "/admin" : "/app"} replace />;
 
   if (snapshotError && !snapshotReady) {
     return (

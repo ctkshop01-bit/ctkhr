@@ -41,6 +41,22 @@ export function resolveSessionContext(req, db) {
   return { sessionContext: null, tokenProvided };
 }
 
+const AUTHORIZED_ROLES = new Set(["owner", "admin", "employee", "manager"]);
+
+function rejectInvalidApiSession(req, res, endpoint, sessionContext) {
+  if (!sessionContext) {
+    logApiEvent({ endpoint, status: 401, errorCode: "UNAUTHORIZED_SESSION", errorMessage: "Valid session required" });
+    sendJson(res, 401, { ok: false, message: "Unauthorized: Valid session required", code: "UNAUTHORIZED_SESSION" }, getClearCookieHeader(req));
+    return true;
+  }
+  if (!AUTHORIZED_ROLES.has(sessionContext.role)) {
+    logApiEvent({ endpoint, status: 403, errorCode: "UNKNOWN_ROLE", errorMessage: "Unrecognized role", userId: sessionContext.userId, role: sessionContext.role });
+    sendJson(res, 403, { ok: false, message: "Forbidden: Unrecognized role", code: "UNKNOWN_ROLE" });
+    return true;
+  }
+  return false;
+}
+
 export function getClearCookieHeader(req) {
   const isSecure = req.headers["x-forwarded-proto"] === "https" || req.headers["x-forwarded-ssl"] === "on" || Boolean(req.socket?.encrypted);
   const cookieAttr = isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax";
@@ -225,8 +241,8 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
 
       if (body.db) {
         addAuditLog(body.db, {
-          actorUserId: sessionContext?.userId || "admin",
-          actorRole: sessionContext?.role || "admin",
+          actorUserId: sessionContext ? sessionContext.userId : "system-bootstrap",
+          actorRole: sessionContext ? sessionContext.role : "system",
           action: "import_database_overwrite",
           entityType: "database",
           reason: "Database re-imported / updated via import-local API",
@@ -345,10 +361,8 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
       return true;
     }
 
-    const { sessionContext, tokenProvided } = resolveSessionContext(req, state.db);
-    if (tokenProvided && !sessionContext) {
-      logApiEvent({ endpoint: "/api/db/snapshot", status: 401, errorCode: "UNAUTHORIZED_SESSION", errorMessage: "Invalid or expired session" });
-      sendJson(res, 401, { ok: false, message: "Unauthorized: Invalid or expired session", code: "UNAUTHORIZED_SESSION" }, getClearCookieHeader(req));
+    const { sessionContext } = resolveSessionContext(req, state.db);
+    if (rejectInvalidApiSession(req, res, "/api/db/snapshot", sessionContext)) {
       return true;
     }
 
@@ -372,18 +386,16 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
 
     try {
       const body = await readJson(req, 10 * 1024 * 1024);
-      const { sessionContext, tokenProvided } = resolveSessionContext(req, state.db);
-      if (tokenProvided && !sessionContext) {
-        logApiEvent({ endpoint: "/api/db/command", status: 401, errorCode: "UNAUTHORIZED_SESSION", errorMessage: "Invalid or expired session" });
-        sendJson(res, 401, { ok: false, message: "Unauthorized: Invalid or expired session", code: "UNAUTHORIZED_SESSION" }, getClearCookieHeader(req));
+      const { sessionContext } = resolveSessionContext(req, state.db);
+      if (rejectInvalidApiSession(req, res, "/api/db/command", sessionContext)) {
         return true;
       }
 
       const result = await applySharedCommand(state.db, body, sessionContext);
-      if (result.ok && result.db) {
+      if (result.db) {
         await saveSharedDb(dataFilePath, result.db);
       }
-      const statusCode = result.ok ? 200 : (result.message?.includes("Forbidden") ? 403 : 400);
+      const statusCode = result.ok ? 200 : (result.code === "UNAUTHORIZED" ? 401 : (result.message?.includes("Forbidden") ? 403 : 400));
       if (!result.ok) {
         logApiEvent({ endpoint: "/api/db/command", status: statusCode, errorCode: result.code || "COMMAND_FAILED", errorMessage: result.message, userId: sessionContext?.userId, role: sessionContext?.role });
       }

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createSeedDb } from "../src/data/seedDb.js";
 import { createHrServer } from "../scripts/serve-dist.mjs";
+import { createSession } from "../scripts/server/security.mjs";
 
 const DB_STORE_PATH = resolve(process.cwd(), "src", "stores", "dbStore.ts");
 
@@ -13,9 +14,10 @@ test("clock out evaluation creates task penalty, warning, and monthly summary", 
   const root = await mkdtemp(join(tmpdir(), "hr-performance-clockout-"));
   const server = createHrServer({ dataFilePath: join(root, "app-db.json") });
   const db = createSeedDb();
+  const admin = db.users.find(user => user.role === "admin")!;
 
   db.performanceSettings.warningRules.taskUnfinishedThreshold = 1;
-  db.users = [
+  db.users = [admin,
     {
       id: "emp_1",
       username: "emp_1",
@@ -27,6 +29,8 @@ test("clock out evaluation creates task penalty, warning, and monthly summary", 
       createdAtISO: "2026-07-01T00:00:00.000Z",
     },
   ];
+  const employeeToken = createSession(db, db.users.find(user => user.id === "emp_1")!).token;
+  const adminToken = createSession(db, admin).token;
   db.tasks = [
     {
       id: "tsk_1",
@@ -52,14 +56,14 @@ test("clock out evaluation creates task penalty, warning, and monthly summary", 
   try {
     const importRes = await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${employeeToken}` },
       body: JSON.stringify({ db }),
     });
     assert.equal(importRes.status, 200);
 
     const evalRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${employeeToken}` },
       body: JSON.stringify({
         type: "evaluateSameDayTasksOnClockOut",
         payload: {
@@ -71,7 +75,7 @@ test("clock out evaluation creates task penalty, warning, and monthly summary", 
     });
     assert.equal(evalRes.status, 200);
 
-    const firstSnapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+    const firstSnapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${employeeToken}` } });
     const firstSnapshotJson = await firstSnapshotRes.json();
 
     assert.equal(firstSnapshotJson.db.performanceEvents.length, 2);
@@ -84,7 +88,7 @@ test("clock out evaluation creates task penalty, warning, and monthly summary", 
 
     const summaryRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
         type: "generatePerformanceMonthlySummary",
         payload: { month: "2026-07" },
@@ -92,7 +96,7 @@ test("clock out evaluation creates task penalty, warning, and monthly summary", 
     });
     assert.equal(summaryRes.status, 200);
 
-    const finalSnapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+    const finalSnapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${adminToken}` } });
     const finalSnapshotJson = await finalSnapshotRes.json();
 
     assert.equal(finalSnapshotJson.db.performanceMonthlySummaries.length, 1);
@@ -108,8 +112,9 @@ test("monthly summary falls back to tiered KPI rules when legacy db misses perfo
   const root = await mkdtemp(join(tmpdir(), "hr-performance-legacy-"));
   const server = createHrServer({ dataFilePath: join(root, "app-db.json") });
   const db = createSeedDb();
+  const admin = db.users.find(user => user.role === "admin")!;
   delete (db as typeof db & { performanceSettings?: unknown }).performanceSettings;
-  db.users = [
+  db.users = [admin,
     {
       id: "emp_legacy",
       username: "emp_legacy",
@@ -121,6 +126,7 @@ test("monthly summary falls back to tiered KPI rules when legacy db misses perfo
       createdAtISO: "2026-07-01T00:00:00.000Z",
     },
   ];
+  const adminToken = createSession(db, admin).token;
   db.performanceEvents = [
     {
       id: "pfe_reward_1",
@@ -147,14 +153,14 @@ test("monthly summary falls back to tiered KPI rules when legacy db misses perfo
   try {
     const importRes = await fetch(`http://127.0.0.1:${port}/api/bootstrap/import-local`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({ db }),
     });
     assert.equal(importRes.status, 200);
 
     const summaryRes = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
         type: "generatePerformanceMonthlySummary",
         payload: { month: "2026-07" },
@@ -162,7 +168,7 @@ test("monthly summary falls back to tiered KPI rules when legacy db misses perfo
     });
     assert.equal(summaryRes.status, 200);
 
-    const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`);
+    const snapshotRes = await fetch(`http://127.0.0.1:${port}/api/db/snapshot`, { headers: { authorization: `Bearer ${adminToken}` } });
     const snapshotJson = await snapshotRes.json();
 
     assert.equal(snapshotJson.db.performanceMonthlySummaries.length, 1);

@@ -7,17 +7,22 @@ import { join, resolve } from "node:path";
 import { createSeedDb } from "../src/data/seedDb.js";
 import type { AppDb } from "../src/types/domain.js";
 import { createHrServer } from "../scripts/serve-dist.mjs";
+import { createSession } from "../scripts/server/security.mjs";
 
 const DB_STORE_PATH = resolve(process.cwd(), "src", "stores", "dbStore.ts");
 
 async function startServer(db: AppDb) {
+  const admin = db.users.find(user => user.role === "admin" && user.status === "active")!;
+  const employee = db.users.find(user => user.role === "employee" && user.status === "active")!;
+  const adminToken = createSession(db, admin).token;
+  const employeeToken = createSession(db, employee).token;
   const root = await mkdtemp(join(tmpdir(), "hr-notify-"));
   const dataFilePath = join(root, "app-db.json");
   writeFileSync(dataFilePath, JSON.stringify(db, null, 2));
   const server = createHrServer({ dataFilePath });
   await server.listen(0);
   const port = (server.address() as { port: number }).port;
-  return { server, port, dataFilePath };
+  return { server, port, dataFilePath, adminToken, employeeToken };
 }
 
 test("reviewLeave creates a notification for the employee", async () => {
@@ -41,12 +46,12 @@ test("reviewLeave creates a notification for the employee", async () => {
     },
   ];
 
-  const { server, port, dataFilePath } = await startServer(db);
+  const { server, port, dataFilePath, adminToken } = await startServer(db);
 
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
         type: "reviewLeave",
         payload: {
@@ -102,12 +107,12 @@ test("markAllNotificationsRead flips unread messages for one employee only", asy
     },
   ];
 
-  const { server, port, dataFilePath } = await startServer(db);
+  const { server, port, dataFilePath, employeeToken } = await startServer(db);
 
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/db/command`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: `Bearer ${employeeToken}` },
       body: JSON.stringify({
         type: "markAllNotificationsRead",
         payload: { userId: employee.id },

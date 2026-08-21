@@ -37,7 +37,7 @@ import PerformanceDashboard from "@/pages/admin/PerformanceDashboard";
 function IndexRedirect() {
   const { token, role } = useAuthStore();
   if (!token) return <Navigate to="/login" replace />;
-  return <Navigate to={role === "admin" ? "/admin" : "/app"} replace />;
+  return <Navigate to={role === "owner" || role === "admin" ? "/admin" : "/app"} replace />;
 }
 
 function NotFound() {
@@ -80,7 +80,7 @@ export default function App() {
           </Route>
 
           {/* Admin Portal */}
-          <Route element={<RequireAuth role="admin" />}>
+          <Route element={<RequireAuth allowedRoles={["owner", "admin"]} />}>
             <Route path="/admin" element={<AdminLayout />}>
               <Route index element={<AdminDashboard />} />
               <Route path="employees" element={<AdminEmployees />} />

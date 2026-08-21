@@ -137,7 +137,7 @@ export interface SocialSecurityPolicy {
   updatedAtISO?: string;
 }
 
-export type UserRole = "employee" | "admin" | "manager";
+export type UserRole = "owner" | "admin" | "employee" | "manager";
 
 export type UserStatus = "active" | "inactive" | "probation" | "suspended" | "resigned" | "terminated";
 

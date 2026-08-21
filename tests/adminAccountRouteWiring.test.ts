@@ -29,7 +29,7 @@ test("admin account entry exists without depending on a fixed menu position and 
   assert.match(layoutSource, /key:\s*"nav\.adminAccount"/);
   assert.match(
     appSource,
-    /<Route element=\{<RequireAuth role="admin" \/>\}>[\s\S]*?<Route path="admin-account" element=\{<AdminAccount \/>\}/,
+    /<Route element=\{<RequireAuth allowedRoles=\{\["owner", "admin"\]\} \/>\}>[\s\S]*?<Route path="admin-account" element=\{<AdminAccount \/>\}/,
   );
 });
 

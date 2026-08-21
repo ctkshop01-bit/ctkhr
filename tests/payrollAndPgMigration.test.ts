@@ -4,7 +4,13 @@ import { createSeedDb } from "../src/data/seedDb.js";
 import {
   synthesizeLineItemsForPayrollItem,
 } from "../scripts/server/security.mjs";
-import { applySharedCommand } from "../scripts/server/app-db-commands.mjs";
+import { applySharedCommand as applyAuthorizedCommand } from "../scripts/server/app-db-commands.mjs";
+
+const applySharedCommand = (db: any, command: any, context?: any) => applyAuthorizedCommand(
+  db,
+  command,
+  context || { userId: db.users.find((user: any) => user.role === "admin")?.id, role: "admin" },
+);
 import { transformAppDbToPgSchema } from "../scripts/server/pg-migration.mjs";
 
 test("Payroll Detail Upgrade - Backward compatibility synthesis for legacy records", () => {

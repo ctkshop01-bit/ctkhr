@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySharedCommand } from "../scripts/server/app-db-commands.mjs";
+import { applySharedCommand as applyAuthorizedCommand } from "../scripts/server/app-db-commands.mjs";
+
+const applySharedCommand = (db: any, command: any, context?: any) => applyAuthorizedCommand(
+  db,
+  command,
+  context || { userId: db.users.find((user: any) => user.role === "admin")?.id, role: "admin" },
+);
 import { sanitizeDb } from "../scripts/server/security.mjs";
 import { DEFAULT_HANDBOOK_SECTIONS, createSeedDb } from "../src/data/seedDb.ts";
 import { zh, th } from "../src/i18n/translations.ts";
@@ -278,4 +284,3 @@ test("7. I18N Key Check & No Language Mixing", () => {
     assert.ok(th[key], `Missing TH translation for ${key}`);
   }
 });
-
