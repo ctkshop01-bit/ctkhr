@@ -29,6 +29,7 @@ import AdminAnnouncements from "@/pages/admin/Announcements";
 import AdminHandbook from "@/pages/admin/Handbook";
 import AdminAnalytics from "@/pages/admin/Analytics";
 import AdminAccount from "@/pages/admin/AdminAccount";
+import AdminManagement from "@/pages/admin/AdminManagement";
 import AdminCompanyProfile from "@/pages/admin/CompanyProfile";
 import ApprovalSettings from "@/pages/admin/ApprovalSettings";
 import PerformanceSettings from "@/pages/admin/PerformanceSettings";
@@ -92,6 +93,9 @@ export default function App() {
               <Route path="handbook" element={<AdminHandbook />} />
               <Route path="admin-account" element={<AdminAccount />} />
               <Route path="settings" element={<AdminAccount />} />
+              <Route element={<RequireAuth role="owner" />}>
+                <Route path="admin-management" element={<AdminManagement />} />
+              </Route>
               <Route path="settings/company" element={<AdminCompanyProfile />} />
               <Route path="company" element={<AdminCompanyProfile />} />
               {/* Ancillary administrative routes */}

@@ -33,7 +33,7 @@ export default function ApprovalSettings() {
   );
 
   const activeReviewerOptions = useMemo(
-    () => db.users.filter(user => user.status === "active"),
+    () => db.users.filter(user => user.status === "active" && (user.role === "owner" || user.role === "admin")),
     [db.users],
   );
 
@@ -42,7 +42,7 @@ export default function ApprovalSettings() {
       reviewerSections.filter(section => {
         const reviewerUserId = approvalSettings[section.settingKey];
         if (!reviewerUserId) return false;
-        return !db.users.some(user => user.id === reviewerUserId && user.status === "active");
+        return !db.users.some(user => user.id === reviewerUserId && user.status === "active" && (user.role === "owner" || user.role === "admin"));
       }),
     [approvalSettings, db.users],
   );
@@ -57,7 +57,9 @@ export default function ApprovalSettings() {
 
   const getUserName = (userId: string | null) => {
     if (!userId) return t("admin.approvalSettings.unset");
-    return db.users.find(user => user.id === userId)?.name ?? t("admin.approvalSettings.unset");
+    const user = db.users.find(item => item.id === userId);
+    if (!user) return t("admin.approvalSettings.unset");
+    return `${user.name} (${user.username}) · ${user.role.toUpperCase()} · ${user.status}`;
   };
 
   return (
@@ -84,7 +86,7 @@ export default function ApprovalSettings() {
                   <option value="">{t("admin.approvalSettings.unset")}</option>
                   {activeReviewerOptions.map(user => (
                     <option key={user.id} value={user.id}>
-                      {user.name} ({user.username})
+                      {user.name} ({user.username}) · {user.role.toUpperCase()} · {user.status}
                     </option>
                   ))}
                 </select>

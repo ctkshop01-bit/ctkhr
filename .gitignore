@@ -30,11 +30,18 @@ dist-ssr
 .superpowers/
 .tools/
 .npm-cache/
+.pnpm-store/
+.cache/
+coverage/
 .trae/
 .trae-tmp/
 .local-postgres/
 .local-server-dev/
 .local-server-test/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
 
 # Local runtime/output artifacts
 data/*.json

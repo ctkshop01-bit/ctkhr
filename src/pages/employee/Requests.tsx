@@ -30,7 +30,7 @@ import { LeaveType, LeavePaidStatus, LeaveDurationMode, LeaveHalfDayPeriod } fro
 
 function getRequestSubmitErrorKey(error: unknown) {
   if (error instanceof Error) {
-    if (/reviewer is not configured/i.test(error.message)) {
+    if (/APPROVER_NOT_CONFIGURED|reviewer is not configured|公司尚未配置审批人/i.test(error.message)) {
       return "employee.requests.submitErrorReviewerNotConfigured";
     }
     return "employee.requests.submitErrorGeneric";

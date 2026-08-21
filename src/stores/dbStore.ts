@@ -978,6 +978,7 @@ export const useDbStore = create<DbStore>()((set, get) => {
 });
 
 export function canAccess(role: UserRole, path: string) {
+  if (path.startsWith("/admin/admin-management")) return role === "owner";
   if (path.startsWith("/admin")) return role === "owner" || role === "admin";
   if (path.startsWith("/app")) return role === "employee";
   return true;

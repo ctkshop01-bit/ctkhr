@@ -10,6 +10,7 @@ import {
   Megaphone,
   BookOpen,
   Settings,
+  ShieldCheck,
   Building2,
   BarChart3,
   SlidersHorizontal,
@@ -39,16 +40,18 @@ const NAV_ITEMS = [
   { to: "/admin/announcements", key: "nav.announcements", icon: Megaphone },
   { to: "/admin/handbook", key: "nav.handbook", icon: BookOpen },
   { to: "/admin/admin-account", key: "nav.adminAccount", icon: Settings },
+  { to: "/admin/admin-management", key: "nav.adminManagement", icon: ShieldCheck, ownerOnly: true },
 ];
 
 export default function AdminLayout() {
-  const { name, logout } = useAuthStore();
+  const { name, role, logout } = useAuthStore();
   const t = useT();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const currentNav = NAV_ITEMS.find(item =>
+  const visibleNavItems = NAV_ITEMS.filter(item => !item.ownerOnly || role === "owner");
+  const currentNav = visibleNavItems.find(item =>
     item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
   ) ?? NAV_ITEMS[0];
 
@@ -110,7 +113,7 @@ export default function AdminLayout() {
           )}
         >
           <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
-            {NAV_ITEMS.map(item => {
+            {visibleNavItems.map(item => {
               const Icon = item.icon;
               return (
                 <NavLink
@@ -175,7 +178,7 @@ export default function AdminLayout() {
               </div>
 
               <nav className="flex-1 py-3 space-y-1 overflow-y-auto">
-                {NAV_ITEMS.map(item => {
+                {visibleNavItems.map(item => {
                   const Icon = item.icon;
                   return (
                     <NavLink

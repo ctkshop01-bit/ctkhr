@@ -1048,22 +1048,47 @@ function getApprovalSettingsWithDefaults(db) {
   };
 }
 
-function assertActiveReviewerIfConfigured(db, reviewerUserId) {
+function assertEligibleReviewerIfConfigured(db, reviewerUserId) {
   if (!reviewerUserId) return;
-  const reviewer = db.users.find(user => user.id === reviewerUserId && user.status === "active");
+  const reviewer = db.users.find(user => user.id === reviewerUserId && user.status === "active" && ["owner", "admin"].includes(user.role));
   if (!reviewer) {
-    throw new Error("reviewer must be an active user");
+    throw new Error("reviewer must be an active OWNER or ADMIN");
   }
 }
 
-function ensureReviewerConfigured(db, requestType) {
+function getEligibleConfiguredReviewer(db, requestType) {
   const reviewerUserId = getConfiguredReviewer(db, requestType);
-  const reviewer = db.users.find(user => user.id === reviewerUserId && user.status === "active");
-  if (!reviewer) {
-    throw new Error(`${requestType} reviewer is not configured`);
-  }
+  return db.users.find(user => user.id === reviewerUserId && user.status === "active" && ["owner", "admin"].includes(user.role)) || null;
+}
 
-  return reviewer.id;
+function approverNotConfiguredResult(requestType) {
+  return {
+    ok: false,
+    code: "APPROVER_NOT_CONFIGURED",
+    message: `APPROVER_NOT_CONFIGURED: ${requestType} reviewer is not configured. 公司尚未配置审批人，请联系管理员。`,
+  };
+}
+
+function addInvalidatedReviewerAuditLogs(db, beforeUser, afterUser, sessionContext) {
+  if (!beforeUser || !afterUser || (afterUser.status === "active" && ["owner", "admin"].includes(afterUser.role))) return;
+  const settings = getApprovalSettingsWithDefaults(db);
+  const mappings = [
+    ["LEAVE_REVIEWER", settings.leaveReviewerUserId],
+    ["OVERTIME_REVIEWER", settings.overtimeReviewerUserId],
+    ["ATTENDANCE_EXCEPTION_REVIEWER", settings.attendanceReviewerUserId],
+  ];
+  for (const [approvalType, reviewerUserId] of mappings) {
+    if (reviewerUserId !== beforeUser.id) continue;
+    addAuditLog(db, {
+      actorUserId: sessionContext.userId,
+      actorRole: sessionContext.role,
+      action: "APPROVAL_REVIEWER_INVALIDATED",
+      entityType: "approvalSettings",
+      entityId: approvalType,
+      before: { reviewerUserId: beforeUser.id, role: beforeUser.role, status: beforeUser.status },
+      after: { reviewerUserId: beforeUser.id, role: afterUser.role, status: afterUser.status },
+    });
+  }
 }
 
 function appendApprovalLog(db, log) {
@@ -1160,6 +1185,19 @@ function mergePerformanceSettings(current, patch = {}) {
       ...(patch.warningRules ?? {}),
     },
   };
+}
+
+function validatePerformanceSettingsPatch(patch = {}) {
+  const nonNegative = [patch.scoreBase, patch.kpiBaseDefaultCents, patch.fullAttendanceBonus, patch.taskRules?.allCompletedBonus, patch.warningRules?.lateThreshold, patch.warningRules?.earlyLeaveThreshold, patch.warningRules?.taskUnfinishedThreshold].filter(value => value !== undefined);
+  const penalties = [patch.taskRules?.unfinishedTier1Penalty, patch.taskRules?.unfinishedTier2Penalty, patch.taskRules?.unfinishedTier3Penalty, patch.taskRules?.afterClockOutPenalty, patch.taskRules?.returnPenalty, patch.taskRules?.multiReturnExtraPenalty, patch.warningRules?.secondWarningPenalty, patch.warningRules?.thirdWarningPenalty].filter(value => value !== undefined);
+  const integers = [patch.scoreBase, patch.fullAttendanceBonus, patch.taskRules?.allCompletedBonus, patch.taskRules?.unfinishedTier1Penalty, patch.taskRules?.unfinishedTier2Penalty, patch.taskRules?.unfinishedTier3Penalty, patch.warningRules?.taskUnfinishedThreshold, patch.warningRules?.secondWarningPenalty, patch.warningRules?.thirdWarningPenalty].filter(value => value !== undefined);
+  const invalid = nonNegative.some(value => typeof value !== "number" || !Number.isFinite(value) || value < 0)
+    || penalties.some(value => typeof value !== "number" || !Number.isFinite(value) || value > 0)
+    || integers.some(value => !Number.isInteger(value))
+    || (patch.enabled !== undefined && typeof patch.enabled !== "boolean");
+  return invalid
+    ? { ok: false, status: 400, code: "INVALID_PERFORMANCE_SETTINGS", message: "Performance settings contain invalid numeric values" }
+    : { ok: true };
 }
 
 function resolveKpiRate(settings, finalScore) {
@@ -1717,6 +1755,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       if (existing && (existing.passwordHash !== account.passwordHash || existing.status !== account.status)) {
         revokeUserSessions(nextDb, account.id);
       }
+      if (existing) addInvalidatedReviewerAuditLogs(nextDb, existing, account, sessionContext);
       addAuditLog(nextDb, {
         actorUserId: sessionContext.userId,
         actorRole: sessionContext.role,
@@ -1742,6 +1781,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       const nextTarget = nextDb.users.find(user => user.id === userId);
       nextTarget.status = status;
       revokeUserSessions(nextDb, userId);
+      addInvalidatedReviewerAuditLogs(nextDb, target, nextTarget, sessionContext);
       addAuditLog(nextDb, { actorUserId: sessionContext.userId, actorRole: "owner", action: "PRIVILEGED_ACCOUNT_STATUS_CHANGED", entityType: "user", entityId: userId, before: { status: target.status }, after: { status } });
       return okResult(nextDb, sanitizeUser(nextTarget));
     }
@@ -2083,9 +2123,9 @@ export async function applySharedCommand(db, command, sessionContext = null) {
             : current.attendanceReviewerUserId,
       };
 
-      assertActiveReviewerIfConfigured(db, nextSettings.leaveReviewerUserId);
-      assertActiveReviewerIfConfigured(db, nextSettings.overtimeReviewerUserId);
-      assertActiveReviewerIfConfigured(db, nextSettings.attendanceReviewerUserId);
+      assertEligibleReviewerIfConfigured(db, nextSettings.leaveReviewerUserId);
+      assertEligibleReviewerIfConfigured(db, nextSettings.overtimeReviewerUserId);
+      assertEligibleReviewerIfConfigured(db, nextSettings.attendanceReviewerUserId);
 
       const nextDb = {
         ...db,
@@ -2099,12 +2139,33 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         before: current,
         after: nextSettings,
       });
+      const reviewerChanges = [
+        ["LEAVE_REVIEWER", "leaveReviewerUserId"],
+        ["OVERTIME_REVIEWER", "overtimeReviewerUserId"],
+        ["ATTENDANCE_EXCEPTION_REVIEWER", "attendanceReviewerUserId"],
+      ];
+      for (const [approvalType, settingKey] of reviewerChanges) {
+        if (current[settingKey] === nextSettings[settingKey]) continue;
+        addAuditLog(nextDb, {
+          actorUserId: sessionContext.userId,
+          actorRole: sessionContext.role,
+          action: nextSettings[settingKey]
+            ? (current[settingKey] ? "APPROVAL_REVIEWER_CHANGED" : "APPROVAL_REVIEWER_SET")
+            : "APPROVAL_REVIEWER_CLEARED",
+          entityType: "approvalSettings",
+          entityId: approvalType,
+          before: { reviewerUserId: current[settingKey] },
+          after: { reviewerUserId: nextSettings[settingKey] },
+        });
+      }
 
       return okResult(nextDb, null);
     }
 
     case "updatePerformanceSettings": {
       const patch = command.payload ?? {};
+      const validation = validatePerformanceSettingsPatch(patch);
+      if (!validation.ok) return validation;
       const current = getPerformanceSettings(db);
       const performanceSettings = mergePerformanceSettings(current, patch);
       const nextDb = {
@@ -2265,7 +2326,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "submitLeave": {
-      ensureReviewerConfigured(db, "leave");
+      const configuredReviewer = getEligibleConfiguredReviewer(db, "leave");
+      if (!configuredReviewer) return approverNotConfiguredResult("leave");
       const input = command.payload || {};
       const scopedUser = resolveScopedUserId(sessionContext, input.userId || input.employeeId);
       if (!scopedUser.ok) return scopedUser;
@@ -2412,6 +2474,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         attachmentSize: input.attachmentSize || null,
         attachmentType: input.attachmentType || null,
         status: "pending",
+        reviewerId: configuredReviewer.id,
         submittedAt: nowISO(),
         createdAtISO: nowISO(),
         createdAt: nowISO(),
@@ -2468,9 +2531,15 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       const callerUserId = sessionContext.userId;
       const callerRole = sessionContext.role;
 
+      const configuredReviewer = getEligibleConfiguredReviewer(db, "leave");
+      if (!configuredReviewer) return approverNotConfiguredResult("leave");
+
       // 1. Strict Segregation of Duties: Employee Self-Approval BLOCKED
       if (callerUserId === request.userId || callerUserId === request.employeeId) {
-        return { ok: false, message: "审批失败：根据合规要求，管理员或主管不能审批自己的请假申请" };
+        return denyWithAudit(db, sessionContext, command, "审批失败：不能审批自己的请假申请", "SELF_APPROVAL_BLOCKED");
+      }
+      if (callerUserId !== configuredReviewer.id) {
+        return denyWithAudit(db, sessionContext, command, "无权限审批：该申请未分配给当前账号", "REVIEWER_NOT_ASSIGNED");
       }
 
       // 2. Manager Scope Check
@@ -2774,7 +2843,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       const scopedUser = resolveScopedUserId(sessionContext, command.payload?.userId || command.payload?.employeeId);
       if (!scopedUser.ok) return scopedUser;
       command = { ...command, payload: { ...command.payload, userId: scopedUser.userId } };
-      ensureReviewerConfigured(db, "overtime");
+      const configuredReviewer = getEligibleConfiguredReviewer(db, "overtime");
+      if (!configuredReviewer) return approverNotConfiguredResult("overtime");
       const input = command.payload || {};
       const userId = input.userId || sessionContext.userId;
       if (!userId) {
@@ -2811,6 +2881,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         hourlyRateCents,
         overtimePayCents,
         status: "pending",
+        reviewerId: configuredReviewer.id,
         createdAtISO: nowISO(),
       };
 
@@ -2838,6 +2909,14 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       if (!request) {
         return { ok: false, message: "未找到指定的加班申请记录" };
       }
+      const configuredReviewer = getEligibleConfiguredReviewer(db, "overtime");
+      if (!configuredReviewer) return approverNotConfiguredResult("overtime");
+      if (sessionContext.userId === request.userId) {
+        return denyWithAudit(db, sessionContext, command, "审批失败：不能审批自己的加班申请", "SELF_APPROVAL_BLOCKED");
+      }
+      if (sessionContext.userId !== configuredReviewer.id) {
+        return denyWithAudit(db, sessionContext, command, "无权限审批：该申请未分配给当前账号", "REVIEWER_NOT_ASSIGNED");
+      }
 
       const origActualMinutes = request.actualMinutes ?? Math.round(request.hours * 60);
       let finalApprovedMinutes = typeof approvedMinutes === "number" ? approvedMinutes : origActualMinutes;
@@ -2859,7 +2938,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         requestType: "overtime",
         requestId: request.id,
         submitterUserId: request.userId,
-        reviewerUserId: reviewerId,
+        reviewerUserId: sessionContext.userId,
         decision: status,
         note: note ?? "",
       });
@@ -2889,7 +2968,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
           approvedMinutes: finalApprovedMinutes,
           originalMinutes: origActualMinutes,
           overtimePayCents,
-          reviewerId,
+          reviewerId: sessionContext.userId,
           reviewNote: note,
           adjustedBy: isAdjusted ? sessionContext.userId : undefined,
           adjustedAt: isAdjusted ? nowISO() : undefined,
@@ -2980,8 +3059,16 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "confirmAttendance": {
       const { attendanceId, patch } = command.payload;
       const nextDb = structuredClone(db);
-      const reviewerUserId = ensureReviewerConfigured(nextDb, "attendance");
+      const configuredReviewer = getEligibleConfiguredReviewer(nextDb, "attendance");
+      if (!configuredReviewer) return approverNotConfiguredResult("attendance");
       const attendance = nextDb.attendanceDaily.find(item => item.id === attendanceId);
+      if (attendance?.userId === sessionContext.userId) {
+        return denyWithAudit(db, sessionContext, command, "审批失败：不能确认自己的考勤异常", "SELF_APPROVAL_BLOCKED");
+      }
+      if (sessionContext.userId !== configuredReviewer.id) {
+        return denyWithAudit(db, sessionContext, command, "无权限审批：该考勤异常未分配给当前账号", "REVIEWER_NOT_ASSIGNED");
+      }
+      const reviewerUserId = configuredReviewer.id;
       if (attendance) {
         appendApprovalLog(nextDb, {
           requestType: "attendance",

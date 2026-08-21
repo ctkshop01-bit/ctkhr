@@ -31,6 +31,7 @@ test("reviewLeave creates a notification for the employee", async () => {
   const reviewer = db.users.find(user => user.role === "admin" && user.status === "active");
   assert.ok(employee);
   assert.ok(reviewer);
+  db.approvalSettings.leaveReviewerUserId = reviewer.id;
   db.notifications = [];
   db.leaveRequests = [
     {

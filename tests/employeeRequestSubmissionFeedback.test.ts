@@ -19,8 +19,8 @@ test("employee requests page surfaces submit errors instead of failing silently"
 test("employee request translations include reviewer-not-configured feedback", () => {
   const translationsSource = readFileSync(TRANSLATIONS_PATH, "utf8");
 
-  assert.match(translationsSource, /"employee\.requests\.submitErrorReviewerNotConfigured": "当前审批人未配置，请联系管理员"/);
+  assert.match(translationsSource, /"employee\.requests\.submitErrorReviewerNotConfigured": "公司尚未配置审批人，请联系管理员。"/);
   assert.match(translationsSource, /"employee\.requests\.submitErrorGeneric": "提交失败，请稍后重试"/);
-  assert.match(translationsSource, /"employee\.requests\.submitErrorReviewerNotConfigured": "ยังไม่ได้ตั้งค่าผู้อนุมัติ โปรดติดต่อผู้ดูแลระบบ"/);
+  assert.match(translationsSource, /"employee\.requests\.submitErrorReviewerNotConfigured": "บริษัทยังไม่ได้ตั้งค่าผู้อนุมัติ โปรดติดต่อผู้ดูแลระบบ"/);
   assert.match(translationsSource, /"employee\.requests\.submitErrorGeneric": "ส่งคำขอไม่สำเร็จ โปรดลองอีกครั้ง"/);
 });

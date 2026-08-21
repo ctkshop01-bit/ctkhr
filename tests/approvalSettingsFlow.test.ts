@@ -101,7 +101,7 @@ test("submitOvertime rejects when overtime reviewer is not configured", async ()
 
 test("updateApprovalSettings persists reviewer ids into shared db", async () => {
   const db = createSeedDb();
-  const activeReviewer = db.users.find(user => user.status === "active" && user.role === "employee");
+  const activeReviewer = db.users.find(user => user.status === "active" && user.role === "admin");
   assert.ok(activeReviewer);
 
   const { server, port, dataFilePath, adminToken } = await startServer(db);
