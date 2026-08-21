@@ -161,6 +161,7 @@ test("task confirm clears stale return reason after resubmission", async () => {
 
     assert.equal(task.status, "confirmed");
     assert.equal(task.lastReturnReason, undefined);
+    assert.equal(task.lastReturnedAtISO, undefined);
   } finally {
     await server.close();
   }
