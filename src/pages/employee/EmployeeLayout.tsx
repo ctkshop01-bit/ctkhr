@@ -52,9 +52,9 @@ export default function EmployeeLayout() {
   ) ?? DESKTOP_NAV[0];
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col">
+    <div className="cthr-app-shell flex flex-col">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between">
+      <header className="cthr-topbar sticky top-0 z-30 flex h-14 items-center justify-between px-3 sm:px-6">
         <div className="flex items-center gap-2">
           <img
             src="/favicon-v2.1.svg"
@@ -103,7 +103,7 @@ export default function EmployeeLayout() {
 
       <div className="flex-1 flex max-w-6xl w-full mx-auto">
         {/* Desktop Left Sidebar (hidden on mobile) */}
-        <aside className="hidden lg:flex flex-col shrink-0 w-52 border-r border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 sticky top-14 h-[calc(100vh-3.5rem)] p-2">
+        <aside className="cthr-sidebar hidden lg:flex flex-col shrink-0 w-52 border-r sticky top-14 h-[calc(100vh-3.5rem)] p-2">
           <nav className="flex-1 space-y-1 overflow-y-auto">
             {DESKTOP_NAV.map(item => {
               const Icon = item.icon;
@@ -130,14 +130,14 @@ export default function EmployeeLayout() {
         </aside>
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 p-3 sm:p-5 lg:p-6 overflow-x-hidden">
+        <main className="cthr-content flex-1 p-3 sm:p-5 lg:p-6">
           <Outlet />
         </main>
       </div>
 
       {/* Mobile Fixed Bottom Navigation (5 core items) */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md lg:hidden">
-        <div className="grid grid-cols-5 h-14 items-center">
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(15_23_42/0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 lg:hidden">
+        <div className="grid h-16 grid-cols-5 items-center">
           {MOBILE_NAV.map(item => {
             const Icon = item.icon;
             return (
@@ -147,7 +147,7 @@ export default function EmployeeLayout() {
                 end={item.end}
                 className={({ isActive }) =>
                   cn(
-                    "flex flex-col items-center justify-center py-1 text-xs font-medium transition-colors select-none",
+                    "flex min-h-12 flex-col items-center justify-center py-1 text-xs font-medium transition-colors select-none",
                     isActive
                       ? "text-blue-600 dark:text-blue-400 font-semibold"
                       : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"

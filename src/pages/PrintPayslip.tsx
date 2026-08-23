@@ -22,6 +22,7 @@ export default function PrintPayslip() {
   const t = useT();
   const globalLang = useI18nStore(s => s.lang);
   const [isPrinted, setIsPrinted] = useState(false);
+  const isSelfServiceRole = role === "employee" || role === "manager";
 
   // If unauthenticated, redirect to login
   useEffect(() => {
@@ -62,13 +63,13 @@ export default function PrintPayslip() {
       return { payslip: null, isForbidden: false, notFound: true };
     }
 
-    // 3. Enforce security: Employee can only view their own payslip; Admin can view any
-    if (role === "employee" && found.userId !== userId) {
+    // 3. Enforce security: self-service roles can only view their own payslip.
+    if (isSelfServiceRole && found.userId !== userId) {
       return { payslip: null, isForbidden: true, notFound: false };
     }
 
     return { payslip: found, isForbidden: false, notFound: false };
-  }, [token, id, userIdQuery, monthQuery, db.payslipItems, db.payrollItems, db.users, db.overtimeRequests, db.companyProfile, role, userId]);
+  }, [token, id, userIdQuery, monthQuery, db.payslipItems, db.payrollItems, db.users, db.overtimeRequests, db.companyProfile, isSelfServiceRole, userId]);
 
   // Attempt automatic print on initial page load in full window
   useEffect(() => {

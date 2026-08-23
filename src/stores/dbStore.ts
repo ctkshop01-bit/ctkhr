@@ -246,7 +246,15 @@ export const useDbStore = create<DbStore>()((set, get) => {
       throw new Error(("message" in result ? result.message : undefined) ?? fallbackMessage);
     }
 
-    replaceDbData(result.db);
+    if (result.db) {
+      replaceDbData(result.db);
+    } else {
+      const snapshot = await loadSharedSnapshotFromApi();
+      if (!snapshot.ok) {
+        throw new Error(("message" in snapshot ? snapshot.message : undefined) ?? fallbackMessage);
+      }
+      replaceDbData(snapshot.db);
+    }
     return result.result;
   };
 
@@ -980,6 +988,6 @@ export const useDbStore = create<DbStore>()((set, get) => {
 export function canAccess(role: UserRole, path: string) {
   if (path.startsWith("/admin/admin-management")) return role === "owner";
   if (path.startsWith("/admin")) return role === "owner" || role === "admin";
-  if (path.startsWith("/app")) return role === "employee";
+  if (path.startsWith("/app")) return role === "employee" || role === "manager";
   return true;
 }

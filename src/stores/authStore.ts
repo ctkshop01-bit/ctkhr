@@ -5,7 +5,7 @@ import { useDbStore } from "@/stores/dbStore";
 import { translate } from "@/i18n/translations";
 import { useI18nStore } from "@/stores/i18nStore";
 import { isBuiltInDemoUsername } from "@/data/seedUserIds";
-import { sharedApiLogin, setSharedMemoryToken } from "@/lib/sharedApi";
+import { sharedApiLogin, sharedApiQuickLogin, setSharedMemoryToken } from "@/lib/sharedApi";
 
 type AuthState = {
   token: string | null;
@@ -13,6 +13,7 @@ type AuthState = {
   role: UserRole | null;
   name: string | null;
   login: (username: string, password: string) => Promise<{ ok: true } | { ok: false; message: string }>;
+  quickLogin: (role: "admin" | "employee") => Promise<{ ok: true } | { ok: false; message: string }>;
   logout: () => void;
 };
 
@@ -65,6 +66,20 @@ export const useAuthStore = create<AuthState>()(
             message = translate(lang, "auth.error");
           }
           return { ok: false, message };
+        }
+      },
+
+      quickLogin: async role => {
+        setSharedMemoryToken(null);
+        const lang = useI18nStore.getState().lang;
+        try {
+          const result = await sharedApiQuickLogin(role);
+          if (!result.ok || !result.user || !result.token) return { ok: false, message: translate(lang, "auth.quickLogin.error") };
+          setSharedMemoryToken(result.token);
+          set({ token: result.token, userId: result.user.id, role: result.user.role, name: result.user.name });
+          return { ok: true };
+        } catch (error) {
+          return { ok: false, message: translate(lang, "auth.quickLogin.error") };
         }
       },
 

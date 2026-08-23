@@ -1,7 +1,6 @@
 import express from "express";
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { createServer as createViteServer } from "vite";
 // @ts-expect-error - JavaScript ESM server module
 import { handleApiRequest } from "./scripts/server/http-api.mjs";
 // @ts-expect-error - JavaScript ESM server module
@@ -20,6 +19,9 @@ async function startServer() {
 
   const dbProvider = process.env.DB_PROVIDER === "postgres" ? "postgres" : "json";
   const nodeEnv = process.env.NODE_ENV || "development";
+  if (nodeEnv === "production" && dbProvider !== "postgres") {
+    throw new Error("PRODUCTION_POSTGRES_REQUIRED: JSON production fallback is disabled");
+  }
   const autoSeedAllowed = isAutoSeedAllowed();
   let autoSeedExecuted = false;
 
@@ -71,6 +73,7 @@ async function startServer() {
 
   // 2. Vite dev middleware OR Static serving with SPA fallback
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true, host: "0.0.0.0", port: PORT },
       appType: "spa",

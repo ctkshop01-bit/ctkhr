@@ -14,7 +14,7 @@ export default function Button({
   size?: Size;
 }) {
   const base =
-    "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition active:scale-[0.99] disabled:opacity-50 disabled:pointer-events-none select-none text-center whitespace-nowrap";
+    "cthr-control inline-flex items-center justify-center gap-2 font-semibold transition-colors disabled:opacity-50 disabled:pointer-events-none select-none text-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30";
 
   const variants: Record<Variant, string> = {
     primary:
@@ -29,8 +29,8 @@ export default function Button({
   };
 
   const sizes: Record<Size, string> = {
-    sm: "h-8 px-3 text-xs leading-none",
-    md: "h-9.5 px-4 text-sm leading-5",
+    sm: "h-9 px-3 text-xs leading-none",
+    md: "h-11 px-4 text-sm leading-5",
     lg: "h-11 px-5 text-base leading-6",
   };
 
@@ -38,5 +38,4 @@ export default function Button({
     <button className={cn(base, variants[variant], sizes[size], className)} {...props} />
   );
 }
-
 

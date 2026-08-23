@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, Moon, Sun } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, Moon, ShieldCheck, Sun } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -8,6 +8,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { useTheme } from "@/hooks/useTheme";
 import LanguageToggle from "@/components/common/LanguageToggle";
 import { useT } from "@/i18n/useT";
+import { getQuickLoginStatus } from "@/lib/sharedApi";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -20,6 +21,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quickLoginEnabled, setQuickLoginEnabled] = useState(false);
 
   // Initialize sessionExpired state strictly from URL query parameter
   const [sessionExpired, setSessionExpired] = useState(() => {
@@ -52,6 +54,29 @@ export default function Login() {
     }
   }, [location.search]);
 
+  useEffect(() => {
+    let active = true;
+    getQuickLoginStatus()
+      .then(result => { if (active) setQuickLoginEnabled(result.enabled === true); })
+      .catch(() => { if (active) setQuickLoginEnabled(false); });
+    return () => { active = false; };
+  }, []);
+
+  const handleQuickLogin = async (quickRole: "admin" | "employee") => {
+    setError(null);
+    setLoading(true);
+    try {
+      const result = await useAuthStore.getState().quickLogin(quickRole);
+      if (result.ok === false) {
+        setError(result.message);
+        return;
+      }
+      navigate(quickRole === "admin" ? "/admin" : "/app", { replace: true });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleInputChange = (field: "username" | "password", value: string) => {
     if (field === "username") setUsername(value);
     if (field === "password") setPassword(value);
@@ -69,7 +94,7 @@ export default function Login() {
   if (token) return <Navigate to={from ?? (role === "owner" || role === "admin" ? "/admin" : "/app")} replace />;
 
   return (
-    <div className="relative isolate min-h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
+    <div className="cthr-login-shell relative isolate min-h-screen overflow-hidden transition-colors duration-200">
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         <div
           className={`absolute -top-40 left-1/2 h-[560px] w-[560px] -translate-x-1/2 rounded-full blur-3xl transition-opacity duration-300 ${
@@ -219,6 +244,30 @@ export default function Login() {
                   </Button>
                 </div>
               </form>
+
+              {quickLoginEnabled ? (
+                <section id="quick-login-panel" className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-800">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{t("auth.quickLogin.title")}</p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t("auth.quickLogin.desc")}</p>
+                    </div>
+                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-800">
+                      {t("auth.quickLogin.localOnly")}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Button id="quick-login-admin" type="button" variant="secondary" size="lg" disabled={loading} onClick={() => handleQuickLogin("admin")} className="min-h-11 justify-start">
+                      <ShieldCheck className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+                      {t("auth.quickLogin.admin")}
+                    </Button>
+                    <Button id="quick-login-employee" type="button" variant="secondary" size="lg" disabled={loading} onClick={() => handleQuickLogin("employee")} className="min-h-11 justify-start">
+                      <BriefcaseBusiness className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+                      {t("auth.quickLogin.employee")}
+                    </Button>
+                  </div>
+                </section>
+              ) : null}
             </CardContent>
           </Card>
         </div>

@@ -9,6 +9,9 @@
     "build": "npm run generate:pwa-icons && tsc -b && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "test": "node scripts/run-tests.mjs",
+    "test:postgres": "node scripts/run-postgres-integration.mjs",
+    "test:gate": "npm test && npm run test:postgres",
+    "bootstrap:production-owner": "node scripts/server/bootstrap-production-owner.mjs",
     "test:shared-lan": "npx tsx --test tests/sharedAppDbFile.test.ts tests/sharedServerApi.test.ts tests/sharedBootstrapUi.test.ts tests/portableReleaseInstallDocs.test.ts",
     "lint": "eslint .",
     "preview": "vite preview",
@@ -33,6 +36,7 @@
     "react-router-dom": "^7.3.0",
     "tailwind-merge": "^3.0.2",
     "tsx": "^4.23.12",
+    "vite": "^6.3.5",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
@@ -53,7 +57,6 @@
     "tailwindcss": "^3.4.17",
     "typescript": "~5.8.3",
     "typescript-eslint": "^8.30.1",
-    "vite": "^6.3.5",
     "vite-plugin-pwa": "^1.3.0",
     "vite-plugin-trae-solo-badge": "^1.0.0",
     "vite-tsconfig-paths": "^5.1.4"

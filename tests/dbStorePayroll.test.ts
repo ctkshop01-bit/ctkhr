@@ -163,3 +163,20 @@ test("generatePayroll uses leave balance carryover and persists current month le
   assert.equal(item.paidLeaveDays, 2);
   assert.equal(item.unpaidLeaveDays, 0);
 });
+
+test("generatePayroll normalizes fractional-cent rules before PostgreSQL persistence", async () => {
+  const db: any = createSeedDb();
+  const employee = db.users.find((user: any) => user.role === "employee" && user.status === "active");
+  assert.ok(employee);
+  db.users = [employee];
+  db.payrollRuns = [];
+  db.payrollItems = [];
+  db.payrollLineItems = [];
+  db.deductionRules = [{ id: "fractional", name: "fractional", type: "custom", amountCents: 13057.5, enabled: true }];
+  const result: any = await applySharedCommand(db, { type: "generatePayroll", payload: { monthISO: "2026-08" } }, { userId: "owner", role: "owner" });
+  assert.equal(result.ok, true);
+  const line = result.db.payrollLineItems.find((item: any) => item.sourceId === "fractional");
+  assert.equal(line.amountCents, 13058);
+  assert.equal(Number.isInteger(result.result[0].deductionsCents), true);
+  assert.equal(Number.isInteger(result.result[0].netPayCents), true);
+});

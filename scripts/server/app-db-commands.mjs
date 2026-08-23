@@ -1519,6 +1519,12 @@ function recalculatePayrollItemTotals(targetItem, itemLines) {
   const earningsCategories = ["EARNING", "ALLOWANCE", "earnings"];
   const deductionsCategories = ["DEDUCTION", "SOCIAL_SECURITY", "TAX", "deductions"];
 
+  // PostgreSQL stores all monetary cent values as BIGINT. Normalize every line
+  // at the calculation boundary so fractional cents can never reach persistence.
+  for (const line of itemLines) {
+    line.amountCents = Math.round(Number(line.amountCents) || 0);
+  }
+
   const grossEarningsCents = itemLines
     .filter(li => earningsCategories.includes(li.category))
     .reduce((s, li) => s + li.amountCents, 0);
@@ -1612,17 +1618,6 @@ const ADMIN_ONLY_COMMANDS = new Set([
   "setEmployeeLocationAssignment",
 ]);
 
-const ADMIN_OR_MANAGER_COMMANDS = new Set([
-  "correctAttendance",
-  "reviewLeave",
-  "reviewLeaveCancellation",
-  "reviewOvertime",
-  "confirmAttendance",
-  "reviewTaskCompletion",
-  "assignTask",
-  "cancelTask",
-]);
-
 const SELF_SERVICE_COMMANDS = new Set([
   "clock",
   "submitLeave",
@@ -1696,10 +1691,6 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     return denyWithAudit(db, sessionContext, command, "Forbidden: Admin privileges required", "ADMIN_REQUIRED");
   }
   if (!["owner", "admin"].includes(sessionContext.role) && ADMIN_ONLY_COMMANDS.has(command?.type)) {
-    return denyWithAudit(db, sessionContext, command, "Forbidden: Admin privileges required", "ADMIN_REQUIRED");
-  }
-
-  if (isSelfServiceRole(sessionContext.role) && ADMIN_OR_MANAGER_COMMANDS.has(command?.type)) {
     return denyWithAudit(db, sessionContext, command, "Forbidden: Admin privileges required", "ADMIN_REQUIRED");
   }
 
@@ -1847,12 +1838,23 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         }
       }
 
+      if (nextEmployee.password && nextEmployee.password.length < 12) {
+        return {
+          ok: false,
+          code: "INITIAL_PASSWORD_TOO_SHORT",
+          message: "初始密码至少需要 12 个字符 / Initial password must be at least 12 characters",
+        };
+      }
       if (nextEmployee.password) {
         nextEmployee.passwordHash = await hashPasswordArgon2(nextEmployee.password);
         delete nextEmployee.password;
       } else if (!nextEmployee.passwordHash) {
         if (!existing) {
-          nextEmployee.passwordHash = await hashPasswordArgon2("123456");
+          return {
+            ok: false,
+            code: "INITIAL_PASSWORD_REQUIRED",
+            message: "创建员工必须提供合法初始密码 / A valid initial password is required",
+          };
         } else {
           nextEmployee.passwordHash = existing.passwordHash;
         }
@@ -2529,8 +2531,6 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       const callerUserId = sessionContext.userId;
-      const callerRole = sessionContext.role;
-
       const configuredReviewer = getEligibleConfiguredReviewer(db, "leave");
       if (!configuredReviewer) return approverNotConfiguredResult("leave");
 
@@ -2540,13 +2540,6 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
       if (callerUserId !== configuredReviewer.id) {
         return denyWithAudit(db, sessionContext, command, "无权限审批：该申请未分配给当前账号", "REVIEWER_NOT_ASSIGNED");
-      }
-
-      // 2. Manager Scope Check
-      if (callerRole === "manager" && sessionContext?.managedEmployeeIds) {
-        if (!sessionContext.managedEmployeeIds.includes(request.userId)) {
-          return { ok: false, message: "无权限审批该员工的请假申请" };
-        }
       }
 
       const reviewedAt = nowISO();
@@ -2603,7 +2596,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: callerUserId,
-        actorRole: callerRole,
+        actorRole: sessionContext.role,
         action: status === "approved" ? "LEAVE_APPROVED" : "LEAVE_REJECTED",
         entityType: "leaveRequest",
         entityId: id,
@@ -2618,7 +2611,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
       addAuditLog(nextDb, {
         actorUserId: callerUserId,
-        actorRole: callerRole,
+        actorRole: sessionContext.role,
         action: `review_leave_${status}`,
         entityType: "leaveRequest",
         entityId: id,
@@ -2683,16 +2676,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
       }
 
       const callerUserId = sessionContext.userId;
-      const callerRole = sessionContext.role;
-
       if (callerUserId === request.userId || callerUserId === request.employeeId) {
         return { ok: false, message: "审批失败：管理员或主管不能审批自己的撤销申请" };
-      }
-
-      if (callerRole === "manager" && sessionContext?.managedEmployeeIds) {
-        if (!sessionContext.managedEmployeeIds.includes(request.userId)) {
-          return { ok: false, message: "无权限审批该员工的撤销申请" };
-        }
       }
 
       const processedAt = nowISO();
@@ -2733,7 +2718,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
         addAuditLog(nextDb, {
           actorUserId: callerUserId,
-          actorRole: callerRole,
+          actorRole: sessionContext.role,
           action: "LEAVE_REVERSED",
           entityType: "leaveRequest",
           entityId: id,
@@ -2754,7 +2739,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
 
         addAuditLog(nextDb, {
           actorUserId: callerUserId,
-          actorRole: callerRole,
+          actorRole: sessionContext.role,
           action: "LEAVE_CANCELLATION_REJECTED",
           entityType: "leaveRequest",
           entityId: id,

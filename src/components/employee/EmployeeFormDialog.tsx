@@ -351,7 +351,7 @@ export default function EmployeeFormDialog({
       const dupUser = users.find(u => u.id !== form.id && u.username.toLowerCase() === form.username.trim().toLowerCase());
       if (dupUser) errors.account.push(`用户名 @${form.username} 已存在，请更换`);
     }
-    if (!isEditing && (!form.password || form.password.length < 6)) {
+    if (!isEditing && (!form.password || form.password.length < 12)) {
       errors.account.push("新员工初始登录密码至少需要 6 位字符");
     }
 
@@ -1404,7 +1404,7 @@ export default function EmployeeFormDialog({
                   type={showPassword ? "text" : "password"}
                   value={form.password || ""}
                   onChange={e => setForm(prev => ({ ...prev, password: e.target.value }))}
-                  placeholder={isEditing ? "留空不修改，输入新密码则重置..." : "请输入初始密码（至少6位）"}
+                  placeholder={isEditing ? "留空不修改，输入新密码则重置..." : "请输入初始密码（至少12位）"}
                   className="pr-10 font-mono"
                 />
                 <button
