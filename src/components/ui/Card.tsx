@@ -5,7 +5,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        "rounded-xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/80 shadow-xs backdrop-blur-xs",
+        "cthr-surface",
         className,
       )}
       {...props}
@@ -28,5 +28,4 @@ export function CardDescription({ className, ...props }: HTMLAttributes<HTMLDivE
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("p-4 pt-1 sm:p-5 sm:pt-1", className)} {...props} />;
 }
-
 

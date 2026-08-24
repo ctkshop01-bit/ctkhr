@@ -1043,6 +1043,8 @@ export interface HandbookAcknowledgement {
 }
 
 export interface AppDb {
+  /** PostgreSQL optimistic-lock revision. Required for authoritative PG writes. */
+  persistenceRevision?: number;
   users: User[];
   clockEvents: ClockEvent[];
   attendanceDaily: DailyAttendance[];

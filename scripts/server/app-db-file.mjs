@@ -191,7 +191,13 @@ export async function saveSharedDb(filePath, db, options = {}) {
   }
 
   if (provider === "postgres") {
-    // Commit authoritative mutation strictly to Cloud SQL PostgreSQL
+    if (process.env.NODE_ENV === "production" || process.env.POSTGRES_V2 === "true") {
+      throw Object.assign(new Error("Whole-database snapshot persistence is disabled for PostgreSQL V2"), {
+        code: "WHOLE_DATABASE_SAVE_DISABLED",
+      });
+    }
+    // Legacy non-production compatibility only. Production mutations use
+    // repository/service transactions via executePostgresCommandV2.
     return await savePgDb(db);
   }
 

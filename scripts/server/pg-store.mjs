@@ -13,6 +13,90 @@ import {
 
 const { Pool } = pg;
 
+// Collections whose current TypeScript model is richer than the legacy relational
+// projection. The JSONB document is the lossless source for these values while the
+// relational tables remain available for reporting and existing queries.
+export const LOSSLESS_APP_STATE_KEYS = Object.freeze([
+  "users",
+  "clockEvents",
+  "attendanceDaily",
+  "leaveRequests",
+  "overtimeRequests",
+  "deductionRules",
+  "payrollRuns",
+  "payrollItems",
+  "payrollLineItems",
+  "announcements",
+  "announcementReads",
+  "notifications",
+  "leaveBalances",
+  "leaveTransactions",
+  "approvalLogs",
+  "socialSecurityPolicies",
+  "thailandTaxPolicies",
+  "employeeTaxProfiles",
+  "payslipItems",
+  "attendanceLocations",
+  "shiftSchedules",
+  "companyProfile",
+  "companyShiftConfig",
+  "attendancePolicySettings",
+  "payrollAttendancePolicy",
+  "leavePolicySettings",
+  "approvalSettings",
+  "performanceSettings",
+  "shiftChangeRequests",
+  "handbookVersions",
+  "handbookDraft",
+  "handbookAcknowledgements",
+  "workLocation",
+  "tasks",
+  "taskAssignees",
+  "taskReviewLogs",
+  "performanceEvents",
+  "performanceWarnings",
+  "performanceMonthlySummaries",
+]);
+
+// app_state_documents preserves fields that do not yet have relational columns,
+// but the relational users table is authoritative for authentication and account
+// state.  A direct, CAS-protected credential update must never be shadowed by an
+// older users snapshot document.
+export function mergeAuthoritativeUsers(relationalUsers, documentUsers) {
+  const documentById = new Map(
+    (Array.isArray(documentUsers) ? documentUsers : [])
+      .filter(user => user && typeof user.id === "string")
+      .map(user => [user.id, user]),
+  );
+  return (Array.isArray(relationalUsers) ? relationalUsers : []).map(user => ({
+    ...(documentById.get(user.id) || {}),
+    ...user,
+  }));
+}
+
+export class PersistenceConflictError extends Error {
+  constructor(expectedRevision) {
+    super(`Persistence conflict: expected revision ${expectedRevision}; reload and retry.`);
+    this.name = "PersistenceConflictError";
+    this.code = "PERSISTENCE_CONFLICT";
+  }
+}
+
+export async function claimPersistenceRevision(client, expectedRevision) {
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    throw new PersistenceConflictError("missing");
+  }
+  const revisionRes = await client.query(`
+    UPDATE app_schema_metadata
+    SET persistence_revision = persistence_revision + 1,
+        updated_at_iso = CURRENT_TIMESTAMP
+    WHERE singleton = TRUE AND persistence_revision = $1
+    RETURNING persistence_revision;
+  `, [expectedRevision]);
+  if (revisionRes.rowCount !== 1) throw new PersistenceConflictError(expectedRevision);
+  return Number(revisionRes.rows[0].persistence_revision);
+}
+
 function toIso(val) {
   if (val == null || val === false || val === "") return null;
   if (val instanceof Date) return val.toISOString();
@@ -78,6 +162,7 @@ export function getPgPool() {
     const host = resolvePgHost();
     const rawPool = new Pool({
       host,
+      port: process.env.SQL_PORT ? Number(process.env.SQL_PORT) : 5432,
       database: process.env.SQL_DB_NAME,
       user: process.env.SQL_ADMIN_USER || process.env.SQL_USER,
       password: process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD,
@@ -261,6 +346,11 @@ export async function loadPgAuditLogPage({ page = 1, pageSize = 50 } = {}) {
 
 export async function loadPgDb() {
   return await withPgClient("loadPgDb", async (client) => {
+    const metadataRes = await client.query("SELECT persistence_revision FROM app_schema_metadata WHERE singleton = TRUE;");
+    const postgresV2 = process.env.NODE_ENV === "production" || process.env.POSTGRES_V2 === "true";
+    const stateDocumentsRes = postgresV2
+      ? { rows: [] }
+      : await client.query("SELECT collection_name, document FROM app_state_documents;");
     // 1. Core singletons & collections
     const usersRes = await client.query("SELECT * FROM users ORDER BY created_at_iso ASC;");
     const companyProfileRes = await client.query("SELECT * FROM company_profiles LIMIT 1;");
@@ -297,6 +387,10 @@ export async function loadPgDb() {
     const announcementsRes = await client.query("SELECT * FROM announcements ORDER BY created_at_iso DESC;");
     const announcementReadsRes = await client.query("SELECT * FROM announcement_reads ORDER BY id ASC;");
     const notificationsRes = await client.query("SELECT * FROM notifications ORDER BY created_at_iso DESC;");
+    // Targeted module documents are read individually; the whole-AppDb snapshot
+    // hydration path remains disabled in PostgreSQL V2.
+    const moduleDocumentsRes = await client.query("SELECT collection_name,document FROM app_state_documents WHERE collection_name = ANY($1::text[])",[["payrollAttendancePolicy","handbookVersions","handbookDraft","handbookAcknowledgements"]]);
+    const moduleDocuments = Object.fromEntries(moduleDocumentsRes.rows.map(row=>[row.collection_name,row.document]));
     // The shared snapshot carries only a bounded recent window. Full immutable
     // history remains in PostgreSQL and is read through the OWNER-only pager.
     const auditLogsRes = await client.query("SELECT * FROM audit_logs ORDER BY created_at_iso DESC, id DESC LIMIT 100;");
@@ -817,6 +911,10 @@ export async function loadPgDb() {
         status: r.status,
         generatedAtISO: toIso(r.generated_at_iso),
       })),
+      payrollAttendancePolicy: moduleDocuments.payrollAttendancePolicy || {},
+      handbookVersions: moduleDocuments.handbookVersions || [],
+      handbookDraft: moduleDocuments.handbookDraft || null,
+      handbookAcknowledgements: moduleDocuments.handbookAcknowledgements || [],
       announcements,
       announcementReads: announcementReadsRes.rows.map(r => ({
         id: r.id,
@@ -836,7 +934,18 @@ export async function loadPgDb() {
         createdAtISO: toIso(r.created_at_iso),
       })),
       auditLogs,
+      persistenceRevision: Number(metadataRes.rows[0]?.persistence_revision || 0),
     };
+
+    for (const row of stateDocumentsRes.rows) {
+      if (LOSSLESS_APP_STATE_KEYS.includes(row.collection_name)) {
+        if (row.collection_name === "users") {
+          db.users = mergeAuthoritativeUsers(db.users, row.document);
+        } else {
+          db[row.collection_name] = row.document;
+        }
+      }
+    }
 
     return { initialized: true, db };
   });
@@ -844,6 +953,7 @@ export async function loadPgDb() {
 
 export async function savePgDb(db) {
   return await withPgTransaction("savePgDb", async (client) => {
+    const nextRevision = await claimPersistenceRevision(client, Number(db.persistenceRevision));
     // Upsert Users
     for (const u of db.users || []) {
       await client.query(`
@@ -1406,6 +1516,19 @@ export async function savePgDb(db) {
       ]);
     }
 
-    return { ok: true };
+    for (const collectionName of LOSSLESS_APP_STATE_KEYS) {
+      if (db[collectionName] === undefined) continue;
+      await client.query(`
+        INSERT INTO app_state_documents (collection_name, document, updated_at_iso)
+        VALUES ($1, $2::jsonb, CURRENT_TIMESTAMP)
+        ON CONFLICT (collection_name) DO UPDATE SET
+          document = EXCLUDED.document,
+          updated_at_iso = EXCLUDED.updated_at_iso;
+      `, [collectionName, JSON.stringify(db[collectionName])]);
+    }
+
+    db.persistenceRevision = nextRevision;
+
+    return { ok: true, persistenceRevision: nextRevision };
   });
 }

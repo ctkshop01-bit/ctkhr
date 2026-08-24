@@ -38,6 +38,9 @@ coverage/
 .local-postgres/
 .local-server-dev/
 .local-server-test/
+.local-quick-preview/
+.phase4b-fix-bundle/
+artifacts/
 *.db
 *.db-*
 *.sqlite

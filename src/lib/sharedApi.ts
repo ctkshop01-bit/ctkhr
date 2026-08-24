@@ -62,7 +62,7 @@ function getAuthHeaders(): Record<string, string> {
 type SharedCommandResponse<T> =
   | {
       ok: true;
-      db: AppDb;
+      db?: AppDb;
       result: T;
     }
   | {
@@ -102,10 +102,27 @@ export async function sharedApiLogin(username: string, password: string) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
-  const data = await readJson<{ ok: boolean; user?: { id: string; role: "admin" | "employee"; name: string }; token?: string; message?: string }>(res);
+  const data = await readJson<{ ok: boolean; user?: { id: string; role: "owner" | "admin" | "employee"; name: string }; token?: string; message?: string }>(res);
   if (data.ok && data.token) {
     setSharedMemoryToken(data.token);
   }
+  return data;
+}
+
+export async function getQuickLoginStatus() {
+  const res = await fetch("/api/auth/quick-login/status", { cache: "no-store", credentials: "include" });
+  return readJson<{ enabled: boolean }>(res);
+}
+
+export async function sharedApiQuickLogin(role: "admin" | "employee") {
+  const res = await fetch("/api/auth/quick-login", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+  const data = await readJson<{ ok: boolean; user?: { id: string; role: "admin" | "employee"; name: string }; token?: string; message?: string }>(res);
+  if (data.ok && data.token) setSharedMemoryToken(data.token);
   return data;
 }
 

@@ -3,6 +3,26 @@ import { applySharedCommand, loginWithSharedDb } from "./app-db-commands.mjs";
 import { sanitizeDb, sanitizeUser, validateSession, revokeSession, addAuditLog } from "./security.mjs";
 import { APP_VERSION, BUILD_ID, DEPLOYED_AT } from "./version.mjs";
 import { checkPgHealth, getPgDiagnostics } from "./pg-store.mjs";
+import { ensureQuickLoginFixture, isQuickLoginAllowed } from "./quick-login.mjs";
+import {
+  getPostgresAuthUserV2,
+  loginPostgresV2,
+  revokePostgresSessionV2,
+  validatePostgresSessionV2,
+} from "./auth-service-v2.mjs";
+import { executePostgresCommandV2 } from "./postgres-v2-modules.mjs";
+
+function requestSessionTokens(req) {
+  const tokens = [];
+  const authHeader = req.headers["authorization"];
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token) tokens.push({ token, source: "bearer" });
+  }
+  const cookieToken = req.headers["cookie"]?.match(/session_token=([^;]+)/)?.[1]?.trim();
+  if (cookieToken && !tokens.some(item => item.token === cookieToken)) tokens.push({ token: cookieToken, source: "cookie" });
+  return tokens;
+}
 
 export function resolveSessionContext(req, db) {
   if (!db) return { sessionContext: null, tokenProvided: false };
@@ -41,6 +61,16 @@ export function resolveSessionContext(req, db) {
   return { sessionContext: null, tokenProvided };
 }
 
+export async function resolveRequestSession(req, db) {
+  if (getEffectiveDbProvider() !== "postgres") return resolveSessionContext(req, db);
+  const tokens = requestSessionTokens(req);
+  for (const item of tokens) {
+    const session = await validatePostgresSessionV2(item.token);
+    if (session) return { sessionContext: session, tokenProvided: true, source: item.source };
+  }
+  return { sessionContext: null, tokenProvided: tokens.length > 0 };
+}
+
 const AUTHORIZED_ROLES = new Set(["owner", "admin", "employee", "manager"]);
 
 function rejectInvalidApiSession(req, res, endpoint, sessionContext) {
@@ -65,39 +95,44 @@ export function getClearCookieHeader(req) {
   };
 }
 
-function isOriginAllowed(req) {
-  const origin = req.headers["origin"] || req.headers["referer"];
-  if (!origin) return true;
+export function isOriginAllowed(req) {
+  const rawOrigin = req.headers["origin"] || req.headers["referer"];
+  if (!rawOrigin) return true;
 
-  const host = req.headers["host"];
-  const forwardedHost = req.headers["x-forwarded-host"];
-
+  let requestOrigin;
   try {
-    const originUrl = new URL(origin);
-    if (host && originUrl.host === host) return true;
-    if (forwardedHost && (originUrl.host === forwardedHost || forwardedHost.includes(originUrl.host))) return true;
-    if (originUrl.hostname === "ctkhronline.com" || originUrl.hostname.endsWith(".ctkhronline.com")) return true;
+    requestOrigin = new URL(rawOrigin).origin;
   } catch {
-    // ignore URL parse errors
+    return false;
   }
 
-  const allowedEnv = process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",").map(s => s.trim()) : [];
-  for (const allowed of allowedEnv) {
-    if (allowed && origin.startsWith(allowed)) return true;
-  }
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+  const protocol = forwardedProto || (req.socket?.encrypted ? "https" : "http");
+  const requestHosts = [req.headers["host"], req.headers["x-forwarded-host"]]
+    .flatMap(value => String(value || "").split(","))
+    .map(value => value.trim())
+    .filter(Boolean);
+  const sameOrigin = requestHosts.map(host => `${protocol}://${host}`);
 
-  if (
-    process.env.NODE_ENV !== "production" ||
-    origin.includes("ctkhronline.com") ||
-    origin.includes("run.app") ||
-    origin.includes("google.com") ||
-    origin.includes("localhost") ||
-    origin.includes("127.0.0.1")
-  ) {
-    return true;
-  }
+  const configuredOrigins = String(process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map(value => value.trim())
+    .filter(Boolean)
+    .map(value => {
+      try {
+        const parsed = new URL(value);
+        return parsed.pathname === "/" && !parsed.search && !parsed.hash ? parsed.origin : null;
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
 
-  return false;
+  const developmentOrigins = process.env.NODE_ENV === "production"
+    ? []
+    : ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5173", "http://127.0.0.1:5173"];
+
+  return new Set([...sameOrigin, ...configuredOrigins, ...developmentOrigins]).has(requestOrigin);
 }
 
 function logApiEvent({ endpoint, status, errorCode = null, errorMessage = null, userId = null, role = null }) {
@@ -167,7 +202,7 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
 
   if ((pathname === "/api/health/pool" || pathname === "/health/pool") && req.method === "GET") {
     const state = await ensureSharedDbFile(dataFilePath);
-    const { sessionContext } = resolveSessionContext(req, state.db);
+    const { sessionContext } = await resolveRequestSession(req, state.db);
     const isAdmin = sessionContext?.role === "admin" || sessionContext?.user?.role === "admin";
     const health = await checkPgHealth();
     const poolData = getPgDiagnostics();
@@ -217,9 +252,47 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
     return true;
   }
 
+  if (pathname === "/api/auth/quick-login/status" && req.method === "GET") {
+    sendJson(res, 200, { enabled: isQuickLoginAllowed() });
+    return true;
+  }
+
+  if (pathname === "/api/auth/quick-login" && req.method === "POST") {
+    if (!isQuickLoginAllowed()) {
+      sendJson(res, 404, { ok: false, code: "QUICK_LOGIN_DISABLED", message: "Endpoint not found" });
+      return true;
+    }
+    try {
+      const body = await readJson(req, 16 * 1024);
+      const state = await ensureSharedDbFile(dataFilePath);
+      if (!state.initialized || !state.db) {
+        sendJson(res, 503, { ok: false, code: "DB_NOT_INITIALIZED", message: "Local database is not initialized" });
+        return true;
+      }
+      const { user, password } = await ensureQuickLoginFixture(state.db, body.role);
+      await saveSharedDb(dataFilePath, state.db);
+      const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
+      const userAgent = req.headers["user-agent"] || "";
+      const loginRes = await loginWithSharedDb(state.db, user.username, password, ip, userAgent);
+      if (!loginRes.ok) throw new Error("Quick login authentication failed");
+      await saveSharedDb(dataFilePath, state.db);
+      const isSecure = req.headers["x-forwarded-proto"] === "https" || Boolean(req.socket?.encrypted);
+      const cookieAttr = isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax";
+      sendJson(res, 200, {
+        ok: true,
+        user: sanitizeUser(loginRes.user),
+        token: loginRes.token,
+      }, { "Set-Cookie": `session_token=${loginRes.token}; Path=/; HttpOnly; ${cookieAttr}` });
+    } catch (error) {
+      const code = error?.code || "QUICK_LOGIN_FAILED";
+      sendJson(res, code === "INVALID_QUICK_LOGIN_ROLE" ? 400 : 500, { ok: false, code, message: error?.message || "Quick login failed" });
+    }
+    return true;
+  }
+
   if (pathname === "/api/bootstrap/import-local" && req.method === "POST") {
     const state = await ensureSharedDbFile(dataFilePath);
-    const { sessionContext } = resolveSessionContext(req, state.db);
+    const { sessionContext } = await resolveRequestSession(req, state.db);
 
     if (process.env.NODE_ENV === "production" || state.initialized) {
       if (!sessionContext || sessionContext.role !== "admin") {
@@ -269,8 +342,9 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
     const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     try {
       const body = await readJson(req, 1 * 1024 * 1024);
-      const state = await ensureSharedDbFile(dataFilePath);
-      if (!state.initialized || !state.db) {
+      const postgresAuth = getEffectiveDbProvider() === "postgres";
+      const state = postgresAuth ? null : await ensureSharedDbFile(dataFilePath);
+      if (!postgresAuth && (!state?.initialized || !state.db)) {
         logApiEvent({ requestId, endpoint: "/api/auth/login", status: 503, errorCode: "DB_NOT_INITIALIZED", errorMessage: "Shared DB is not initialized", serverRevision: "20260816-PROD-MULTILOCATION" });
         sendJson(res, 503, { ok: false, message: "Shared DB is not initialized" });
         return true;
@@ -282,9 +356,11 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
       const username = body.username || body.account || "";
       const password = body.password || "";
 
-      const loginRes = await loginWithSharedDb(state.db, username, password, ip, userAgent);
+      const loginRes = postgresAuth
+        ? await loginPostgresV2({ login: username, password, ip, userAgent })
+        : await loginWithSharedDb(state.db, username, password, ip, userAgent);
       if (loginRes.ok) {
-        await saveSharedDb(dataFilePath, state.db);
+        if (!postgresAuth) await saveSharedDb(dataFilePath, state.db);
         const isSecure = req.headers["x-forwarded-proto"] === "https" || req.headers["x-forwarded-ssl"] === "on" || Boolean(req.socket?.encrypted);
         const cookieAttr = isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax";
         const headers = {
@@ -305,24 +381,25 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
         });
         sendJson(res, 200, { ok: true, user: sanitizeUser(loginRes.user), token: loginRes.token }, headers);
       } else {
-        await saveSharedDb(dataFilePath, state.db);
-        const status = loginRes.error === "rate_limit" ? 429 : 401;
+        if (!postgresAuth) await saveSharedDb(dataFilePath, state.db);
+        const failureCode = loginRes.code || loginRes.error || "INVALID_CREDENTIALS";
+        const status = failureCode === "RATE_LIMIT_EXCEEDED" || failureCode === "rate_limit" ? 429 : 401;
         logApiEvent({
           requestId,
           timestamp: new Date().toISOString(),
           endpoint: "/api/auth/login",
           status,
-          errorCode: loginRes.error || "LOGIN_FAILED",
+          errorCode: failureCode,
           errorMessage: loginRes.message || "登录失败",
-          userRecordFound: loginRes.error === "locked" ? "YES" : "UNKNOWN",
-          accountActive: loginRes.error === "locked" ? "YES" : "UNKNOWN",
-          accountLocked: loginRes.error === "locked" ? "YES" : "NO",
+          userRecordFound: failureCode === "ACCOUNT_LOCKED" ? "YES" : "UNKNOWN",
+          accountActive: failureCode === "ACCOUNT_LOCKED" ? "YES" : "UNKNOWN",
+          accountLocked: failureCode === "ACCOUNT_LOCKED" ? "YES" : "NO",
           passwordComparison: "FAIL",
           sessionCreated: "NO",
           originValidation: "PASS",
           serverRevision: "20260816-PROD-MULTILOCATION",
         });
-        sendJson(res, status, { ok: false, message: loginRes.message || "登录失败", code: loginRes.error || (status === 429 ? "RATE_LIMIT_EXCEEDED" : "INVALID_CREDENTIALS") }, getClearCookieHeader(req));
+        sendJson(res, status, { ok: false, message: loginRes.message || "用户名或密码错误", code: failureCode }, getClearCookieHeader(req));
       }
     } catch (err) {
       console.error("[Login Route Error]:", err);
@@ -340,13 +417,31 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
     return true;
   }
 
+  if ((pathname === "/api/auth/me" || pathname === "/api/me") && req.method === "GET") {
+    const state = getEffectiveDbProvider() === "postgres" ? null : await ensureSharedDbFile(dataFilePath);
+    const { sessionContext } = await resolveRequestSession(req, state?.db);
+    if (!sessionContext) {
+      sendJson(res, 401, { ok: false, code: "UNAUTHORIZED_SESSION", message: "Valid session required" }, getClearCookieHeader(req));
+      return true;
+    }
+    const user = getEffectiveDbProvider() === "postgres"
+      ? await getPostgresAuthUserV2(sessionContext.userId)
+      : sanitizeUser((state.db.users || []).find(item => item.id === sessionContext.userId));
+    sendJson(res, user ? 200 : 401, user ? { ok: true, user } : { ok: false, code: "UNAUTHORIZED_SESSION" });
+    return true;
+  }
+
   if (pathname === "/api/auth/logout" && req.method === "POST") {
-    const state = await ensureSharedDbFile(dataFilePath);
-    if (state.initialized && state.db) {
-      const { sessionContext } = resolveSessionContext(req, state.db);
-      if (sessionContext) {
-        revokeSession(state.db, sessionContext.tokenHash);
-        await saveSharedDb(dataFilePath, state.db);
+    if (getEffectiveDbProvider() === "postgres") {
+      for (const item of requestSessionTokens(req)) await revokePostgresSessionV2(item.token);
+    } else {
+      const state = await ensureSharedDbFile(dataFilePath);
+      if (state.initialized && state.db) {
+        const { sessionContext } = resolveSessionContext(req, state.db);
+        if (sessionContext) {
+          revokeSession(state.db, sessionContext.tokenHash);
+          await saveSharedDb(dataFilePath, state.db);
+        }
       }
     }
     sendJson(res, 200, { ok: true }, getClearCookieHeader(req));
@@ -361,7 +456,7 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
       return true;
     }
 
-    const { sessionContext } = resolveSessionContext(req, state.db);
+    const { sessionContext } = await resolveRequestSession(req, state.db);
     if (rejectInvalidApiSession(req, res, "/api/db/snapshot", sessionContext)) {
       return true;
     }
@@ -376,7 +471,7 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
       sendJson(res, 503, { ok: false, message: "Shared DB is not initialized", code: "DB_NOT_INITIALIZED" });
       return true;
     }
-    const { sessionContext } = resolveSessionContext(req, state.db);
+    const { sessionContext } = await resolveRequestSession(req, state.db);
     if (rejectInvalidApiSession(req, res, "/api/audit-logs", sessionContext)) return true;
     if (sessionContext.role !== "owner") {
       sendJson(res, 403, { ok: false, message: "Forbidden: OWNER privileges required", code: "OWNER_REQUIRED" });
@@ -401,8 +496,9 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
       return true;
     }
 
-    const state = await ensureSharedDbFile(dataFilePath);
-    if (!state.initialized || !state.db) {
+    const postgresV2 = getEffectiveDbProvider() === "postgres";
+    const state = postgresV2 ? null : await ensureSharedDbFile(dataFilePath);
+    if (!postgresV2 && (!state.initialized || !state.db)) {
       logApiEvent({ endpoint: "/api/db/command", status: 503, errorCode: "DB_NOT_INITIALIZED", errorMessage: "Shared DB is not initialized" });
       sendJson(res, 503, { ok: false, message: "Shared DB is not initialized" });
       return true;
@@ -410,13 +506,15 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
 
     try {
       const body = await readJson(req, 10 * 1024 * 1024);
-      const { sessionContext } = resolveSessionContext(req, state.db);
+      const { sessionContext } = await resolveRequestSession(req, state?.db);
       if (rejectInvalidApiSession(req, res, "/api/db/command", sessionContext)) {
         return true;
       }
 
-      const result = await applySharedCommand(state.db, body, sessionContext);
-      if (result.db) {
+      const result = postgresV2
+        ? await executePostgresCommandV2(body, sessionContext)
+        : await applySharedCommand(state.db, body, sessionContext);
+      if (!postgresV2 && result.db) {
         await saveSharedDb(dataFilePath, result.db);
       }
       const statusCode = result.ok ? 200 : (result.code === "UNAUTHORIZED" ? 401 : (result.message?.includes("Forbidden") ? 403 : 400));
@@ -431,12 +529,23 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
       if (error && error.code === "PAYLOAD_TOO_LARGE") {
         logApiEvent({ endpoint: "/api/db/command", status: 413, errorCode: "PAYLOAD_TOO_LARGE", errorMessage: "Payload Too Large" });
         sendJson(res, 413, { ok: false, message: "Payload Too Large" });
+      } else if (error && error.code === "PERSISTENCE_CONFLICT") {
+        logApiEvent({ endpoint: "/api/db/command", status: 409, errorCode: "PERSISTENCE_CONFLICT", errorMessage: error.message });
+        sendJson(res, 409, {
+          ok: false,
+          message: error.message,
+          code: "PERSISTENCE_CONFLICT",
+        });
       } else {
         const errMsg = error instanceof Error ? error.message : "Unsupported command";
-        logApiEvent({ endpoint: "/api/db/command", status: 400, errorCode: "COMMAND_EXCEPTION", errorMessage: errMsg });
+        const safeCode = /invalid input syntax for type bigint/i.test(errMsg)
+          ? "PAYROLL_NON_INTEGER_CENTS"
+          : "COMMAND_EXCEPTION";
+        logApiEvent({ endpoint: "/api/db/command", status: 400, errorCode: safeCode, errorMessage: errMsg });
         sendJson(res, 400, {
           ok: false,
           message: errMsg,
+          code: safeCode,
         });
       }
     }

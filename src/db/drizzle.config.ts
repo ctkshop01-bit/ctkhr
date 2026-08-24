@@ -6,6 +6,9 @@ if (!databaseUrl) {
 }
 
 export default defineConfig({
+  // Legacy developer-only Drizzle declaration. Production initialization and
+  // runtime persistence are authoritative in scripts/server/schema-cthr-v2.1.sql
+  // and scripts/server/pg-store.mjs; production workflows must not use this file.
   schema: "./src/db/schema.ts",
   out: "./drizzle",
   dialect: "postgresql",

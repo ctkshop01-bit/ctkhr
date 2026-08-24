@@ -10,6 +10,16 @@
   --stroke: 226 232 240;
   --primary: 30 58 138;
   --accent: 14 116 144;
+  --surface: 255 255 255;
+  --surface-subtle: 248 250 252;
+  --brand: 29 78 216;
+  --brand-strong: 30 64 175;
+  --success: 5 150 105;
+  --warning: 217 119 6;
+  --danger: 225 29 72;
+  --radius-control: 0.625rem;
+  --radius-surface: 0.875rem;
+  --shadow-surface: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px rgb(15 23 42 / 0.05);
 
   font-family: "Noto Sans Thai", "Noto Sans SC", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
   line-height: 1.55;
@@ -206,6 +216,11 @@ table th.money {
   --stroke: 30 41 59;
   --primary: 59 130 246;
   --accent: 56 189 248;
+  --surface: 15 23 42;
+  --surface-subtle: 17 24 39;
+  --brand: 96 165 250;
+  --brand-strong: 59 130 246;
+  --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 28px rgb(0 0 0 / 0.18);
 }
 
 html,
@@ -213,6 +228,43 @@ body {
   height: 100%;
   background-color: rgb(var(--bg));
   color: rgb(var(--text));
+}
+
+@layer components {
+  .cthr-app-shell {
+    @apply min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100;
+  }
+  .cthr-login-shell {
+    background: rgb(var(--surface-subtle));
+  }
+  .cthr-topbar {
+    @apply border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95;
+  }
+  .cthr-sidebar {
+    @apply border-slate-200 bg-white/80 dark:border-slate-800 dark:bg-slate-900/70;
+  }
+  .cthr-content {
+    @apply min-w-0 overflow-x-hidden;
+  }
+  .cthr-surface {
+    border-radius: var(--radius-surface);
+    border: 1px solid rgb(var(--stroke));
+    background: rgb(var(--surface));
+    box-shadow: var(--shadow-surface);
+  }
+  .cthr-control {
+    min-height: 2.75rem;
+    border-radius: var(--radius-control);
+  }
+}
+
+@media (max-width: 767px) {
+  button, a, input, select {
+    scroll-margin-bottom: 5rem;
+  }
+  .cthr-content {
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
 }
 
 body {
@@ -314,4 +366,3 @@ body::after {
     break-inside: avoid !important;
   }
 }
-

@@ -58,9 +58,9 @@ export default function AdminLayout() {
   ) ?? NAV_ITEMS[0];
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col">
+    <div className="cthr-app-shell flex flex-col">
       {/* Top Header (56-64px) */}
-      <header className="sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between">
+      <header className="cthr-topbar sticky top-0 z-30 flex h-14 items-center justify-between px-3 sm:px-6">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -110,7 +110,7 @@ export default function AdminLayout() {
         {/* Desktop Sidebar (220-240px expanded, 64-72px collapsed) */}
         <aside
           className={cn(
-            "hidden lg:flex flex-col shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 transition-all duration-200 sticky top-14 h-[calc(100vh-3.5rem)]",
+            "cthr-sidebar hidden lg:flex flex-col shrink-0 border-r transition-[width] duration-200 sticky top-14 h-[calc(100vh-3.5rem)]",
             collapsed ? "w-16" : "w-56"
           )}
         >
@@ -215,7 +215,7 @@ export default function AdminLayout() {
         ) : null}
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-6 overflow-x-hidden">
+        <main className="cthr-content flex-1 p-3 sm:p-5 lg:p-6">
           <Outlet />
         </main>
       </div>
