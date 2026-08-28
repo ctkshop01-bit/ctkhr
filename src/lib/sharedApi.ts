@@ -179,12 +179,37 @@ export async function loadSharedSnapshot(explicitToken?: string, forceRefetch = 
       if (explicitToken) {
         headers["authorization"] = `Bearer ${explicitToken}`;
       }
-      const res = await fetch("/api/db/snapshot", {
-        cache: "no-store",
-        credentials: "include",
-        headers,
-      });
-      return await readJson<{ ok: true; db: AppDb } | { ok: false; message?: string }>(res);
+
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await fetch("/api/db/snapshot", {
+            cache: "no-store",
+            credentials: "include",
+            headers,
+          });
+
+          // If session expired or unauthorized, do not retry
+          if (res.status === 401 || res.status === 403) {
+            return await readJson<{ ok: true; db: AppDb } | { ok: false; message?: string }>(res);
+          }
+
+          // If server returned 5xx, retry with delay
+          if (!res.ok && res.status >= 500 && attempt < 2) {
+            await new Promise(r => setTimeout(r, (attempt + 1) * 350));
+            continue;
+          }
+
+          return await readJson<{ ok: true; db: AppDb } | { ok: false; message?: string }>(res);
+        } catch (err) {
+          lastError = err;
+          // Network errors like "Failed to fetch" - retry if attempts remain
+          if (attempt < 2) {
+            await new Promise(r => setTimeout(r, (attempt + 1) * 350));
+          }
+        }
+      }
+      throw lastError || new Error("Failed to load snapshot after retries");
     } finally {
       if (!explicitToken) {
         inFlightSnapshotPromise = null;

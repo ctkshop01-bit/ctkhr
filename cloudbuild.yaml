@@ -57,9 +57,9 @@ steps:
           --set-env-vars="NODE_ENV=production,DB_PROVIDER=postgres,DATABASE_NAME=cthr_production,DATABASE_USER=cthr_app,SQL_DB_NAME=cthr_production,SQL_USER=cthr_app,INSTANCE_CONNECTION_NAME=gen-lang-client-0633734611:asia-southeast1:cthr-production,COMMIT_SHA=$COMMIT_SHA,BUILD_ID=$BUILD_ID" \
           --set-secrets="SQL_PASSWORD=cthr-production-cthr-app-password:3,DB_PASSWORD=cthr-production-cthr-app-password:3"
 
-        TAG_URL=$(gcloud run services describe ctkhr --region="asia-southeast1" --format='json' | grep -o 'https://candidate-[^" ]*' | head -n 1)
-        echo "Extracted candidate URL: $TAG_URL"
-        echo "$TAG_URL" > /workspace/candidate_url.txt
+        TAG_URL=$$(gcloud run services describe ctkhr --region="asia-southeast1" --format='json' | grep -o 'https://candidate-[^" ]*' | head -n 1)
+        echo "Extracted candidate URL: $$TAG_URL"
+        echo "$$TAG_URL" > /workspace/candidate_url.txt
 
   # 7. Run automated pre-traffic candidate health & smoke test gate
   - name: 'node:20-alpine'

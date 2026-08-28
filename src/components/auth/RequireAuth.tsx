@@ -16,7 +16,8 @@ export default function RequireAuth({ role, allowedRoles }: RequireAuthProps) {
   const t = useT();
   const { token, role: currentRole } = useAuthStore();
   const loadSharedSnapshot = useDbStore(s => s.loadSharedSnapshot);
-  const [snapshotReady, setSnapshotReady] = useState(false);
+  const hasExistingData = useDbStore(s => (s.users && s.users.length > 0));
+  const [snapshotReady, setSnapshotReady] = useState(() => hasExistingData);
   const [snapshotError, setSnapshotError] = useState<{ message: string; code: string } | null>(null);
 
   const isRoleAllowed = () => {
@@ -76,11 +77,14 @@ export default function RequireAuth({ role, allowedRoles }: RequireAuthProps) {
         const message = err instanceof Error ? err.message : "Failed to load shared data";
         console.error("[RequireAuth_Snapshot_Load_Error]", { timestamp: new Date().toISOString(), error: message });
         if (!cancelled) {
-          setSnapshotError({ message, code: "SNAPSHOT_LOAD_FAILED" });
-          setSnapshotReady(false);
-          if (attempts < 3) {
+          const storeHasUsers = (useDbStore.getState().users || []).length > 0;
+          if (!storeHasUsers) {
+            setSnapshotError({ message, code: "SNAPSHOT_LOAD_FAILED" });
+            setSnapshotReady(false);
+          }
+          if (attempts < 4) {
             attempts++;
-            const delay = Math.pow(2, attempts) * 1000;
+            const delay = Math.min(10000, Math.pow(2, attempts) * 1000);
             retryTimer = setTimeout(() => {
               void syncSharedSnapshot();
             }, delay);
@@ -89,7 +93,9 @@ export default function RequireAuth({ role, allowedRoles }: RequireAuthProps) {
       }
     }
 
-    setSnapshotReady(false);
+    if (!hasExistingData) {
+      setSnapshotReady(false);
+    }
     void syncSharedSnapshot();
 
     return () => {
@@ -98,7 +104,7 @@ export default function RequireAuth({ role, allowedRoles }: RequireAuthProps) {
         clearTimeout(retryTimer);
       }
     };
-  }, [allowed, loadSharedSnapshot, token]);
+  }, [allowed, hasExistingData, loadSharedSnapshot, token]);
 
   if (!token) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (!allowed) return <Navigate to={currentRole === "owner" || currentRole === "admin" ? "/admin" : "/app"} replace />;
