@@ -1,20 +1,20 @@
 steps:
-  # 1. Install dependencies
-  - name: 'node:20-alpine'
+  # 1. Install dependencies deterministically from bun.lock
+  - name: 'oven/bun:1-alpine'
     id: 'install'
-    entrypoint: 'npm'
-    args: ['ci']
+    entrypoint: 'bun'
+    args: ['install', '--frozen-lockfile']
 
   # 2. Run linter
-  - name: 'node:20-alpine'
+  - name: 'oven/bun:1-alpine'
     id: 'lint'
-    entrypoint: 'npm'
+    entrypoint: 'bun'
     args: ['run', 'lint']
 
   # 3. Build application assets
-  - name: 'node:20-alpine'
+  - name: 'oven/bun:1-alpine'
     id: 'build'
-    entrypoint: 'npm'
+    entrypoint: 'bun'
     args: ['run', 'build']
 
   # 4. Build immutable Docker container image with git metadata
