@@ -24,7 +24,7 @@ const initialForm: FormState = {
 export default function AdminAccount() {
   const t = useT();
   const navigate = useNavigate();
-  const logout = useAuthStore(state => state.logout);
+  const { role, logout } = useAuthStore();
   const updateAdminCredentials = useDbStore(state => state.updateAdminCredentials);
   const [form, setForm] = useState<FormState>(initialForm);
   const [saving, setSaving] = useState(false);
@@ -72,6 +72,24 @@ export default function AdminAccount() {
         <h1 className="text-page-title text-slate-900 dark:text-slate-100">{t("admin.account.title")}</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t("admin.account.subtitle")}</p>
       </div>
+
+      {role === "owner" && (
+        <Card className="max-w-2xl border-indigo-200 bg-indigo-50/50 dark:border-indigo-900 dark:bg-indigo-950/20">
+          <CardContent className="p-4 flex items-center justify-between gap-4">
+            <div>
+              <div className="font-bold text-xs text-indigo-900 dark:text-indigo-200 uppercase tracking-wider">
+                {t("nav.adminManagement")}
+              </div>
+              <p className="text-xs text-indigo-700 dark:text-indigo-300 mt-0.5">
+                {t("adminMgmt.desc")}
+              </p>
+            </div>
+            <Button variant="primary" size="sm" onClick={() => navigate("/admin/admin-management")} className="shrink-0 font-semibold">
+              {t("nav.adminManagement")} &rarr;
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="max-w-2xl border-slate-200 dark:border-slate-800">
         <CardHeader className="block space-y-1 pb-4 border-b border-slate-100 dark:border-slate-800">

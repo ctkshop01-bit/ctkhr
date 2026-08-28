@@ -52,9 +52,9 @@ type DbActions = {
     newUsername: string;
     newPassword: string;
   }) => Promise<{ ok: true } | { ok: false; code: string }>;
-  upsertAdminAccount: (input: { id?: string; username: string; name: string; password?: string; status?: UserStatus }) => Promise<User>;
+  upsertAdminAccount: (input: { id?: string; username: string; name: string; password?: string; status?: UserStatus; role?: "admin" | "accountant" }) => Promise<User>;
   setPrivilegedAccountStatus: (userId: string, status: UserStatus) => Promise<User>;
-  changePrivilegedAccountRole: (userId: string, role: "owner" | "admin") => Promise<User>;
+  changePrivilegedAccountRole: (userId: string, role: "owner" | "admin" | "accountant") => Promise<User>;
   resetPrivilegedAccountPassword: (userId: string, newPassword: string) => Promise<void>;
   getUserById: (userId: string) => User | undefined;
   listEmployees: () => User[];
@@ -129,7 +129,7 @@ type DbActions = {
   deleteDeductionRule: (id: string) => Promise<void>;
   updatePayrollItem: (
     id: string,
-    patch: Partial<Pick<PayrollItem, "baseSalaryCents" | "overtimePayCents" | "deductionsCents" | "netPayCents" | "isLocked" | "lockReason">>,
+    patch: Partial<Pick<PayrollItem, "baseSalaryCents" | "overtimePayCents" | "deductionsCents" | "netPayCents" | "isLocked" | "lockReason" | "paymentDate">>,
   ) => Promise<void>;
   addPayrollLineItem: (payload: {
     payrollItemId: string;
@@ -170,7 +170,7 @@ type DbActions = {
   upsertEmployeeTaxProfile: (profile: Partial<EmployeeTaxProfile> & { userId: string }) => Promise<EmployeeTaxProfile>;
   issueOfficialPayslip: (payload: { payslip: PayslipItem }) => Promise<PayslipItem>;
   voidPayslip: (payload: { id: string; reason?: string }) => Promise<PayslipItem>;
-  batchIssuePayslips: (payload: { monthISO: string; companySnapshot?: PayslipCompanySnapshot }) => Promise<{ issuedCount: number; monthISO: string }>;
+  batchIssuePayslips: (payload: { monthISO: string; defaultPaymentDate?: string; companySnapshot?: PayslipCompanySnapshot }) => Promise<{ issuedCount: number; monthISO: string }>;
   updateCompanyProfile: (profile: CompanyProfile) => Promise<CompanyProfile>;
   markAnnouncementRead: (announcementId: string, userId: string) => Promise<void>;
   markNotificationRead: (userId: string, id: string) => Promise<void>;
@@ -249,7 +249,7 @@ export const useDbStore = create<DbStore>()((set, get) => {
     if (result.db) {
       replaceDbData(result.db);
     } else {
-      const snapshot = await loadSharedSnapshotFromApi();
+      const snapshot = await loadSharedSnapshotFromApi(undefined, true);
       if (!snapshot.ok) {
         throw new Error(("message" in snapshot ? snapshot.message : undefined) ?? fallbackMessage);
       }
@@ -264,7 +264,7 @@ export const useDbStore = create<DbStore>()((set, get) => {
       resetDb: () => set(() => ({ ...createSeedDb() })),
       clearBuiltInDemoData: () => set(state => clearBuiltInDemoUserData(state)),
       loadSharedSnapshot: async () => {
-        const snapshot = await loadSharedSnapshotFromApi();
+        const snapshot = await loadSharedSnapshotFromApi(undefined, true);
         if (!snapshot.ok) {
           throw new Error(("message" in snapshot ? snapshot.message : undefined) ?? "共享数据未初始化");
         }
@@ -986,7 +986,10 @@ export const useDbStore = create<DbStore>()((set, get) => {
 });
 
 export function canAccess(role: UserRole, path: string) {
-  if (path.startsWith("/admin/admin-management")) return role === "owner";
+  if (path.startsWith("/admin/admin-management") || path.startsWith("/admin/audit-log")) return role === "owner";
+  if (role === "accountant") {
+    return path === "/admin" || path === "/admin/" || path.startsWith("/admin/payroll") || path.startsWith("/admin/employees");
+  }
   if (path.startsWith("/admin")) return role === "owner" || role === "admin";
   if (path.startsWith("/app")) return role === "employee" || role === "manager";
   return true;

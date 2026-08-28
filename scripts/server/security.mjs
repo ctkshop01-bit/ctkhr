@@ -188,7 +188,7 @@ export function sanitizeDb(db, sessionContext = null) {
     };
   }
 
-  if (sessionContext?.role === "admin") {
+  if (sessionContext?.role === "admin" || sessionContext?.role === "accountant") {
     return {
       ...dbWithoutSessions,
       users: sanitizedUsers,

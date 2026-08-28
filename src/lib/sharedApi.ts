@@ -37,12 +37,32 @@ let inMemoryToken: string | null = null;
 
 export function setSharedMemoryToken(token: string | null) {
   inMemoryToken = token;
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      if (token) {
+        localStorage.setItem("am_auth_token", token);
+      } else {
+        localStorage.removeItem("am_auth_token");
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }
 }
 
-function getAuthHeaders(): Record<string, string> {
+export function getAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
   let token = inMemoryToken;
-  if (!token) {
+
+  if (!token && typeof window !== "undefined" && window.localStorage) {
+    try {
+      token = localStorage.getItem("am_auth_token");
+    } catch {
+      // Ignore
+    }
+  }
+
+  if (!token && typeof window !== "undefined" && window.localStorage) {
     try {
       const raw = localStorage.getItem("am_auth_v1");
       if (raw) {
@@ -53,10 +73,20 @@ function getAuthHeaders(): Record<string, string> {
       // Ignore parse errors
     }
   }
+
   if (token) {
     headers["authorization"] = `Bearer ${token}`;
   }
   return headers;
+}
+
+export async function sharedApiMe() {
+  const res = await fetch("/api/auth/me", {
+    cache: "no-store",
+    credentials: "include",
+    headers: getAuthHeaders(),
+  });
+  return readJson<{ ok: boolean; user?: { id: string; role: string; name: string }; code?: string; message?: string }>(res);
 }
 
 type SharedCommandResponse<T> =
@@ -126,19 +156,47 @@ export async function sharedApiQuickLogin(role: "admin" | "employee") {
   return data;
 }
 
-export async function loadSharedSnapshot(explicitToken?: string) {
-  const headers: Record<string, string> = {
-    ...getAuthHeaders(),
-  };
-  if (explicitToken) {
-    headers["authorization"] = `Bearer ${explicitToken}`;
+let inFlightSnapshotPromise: Promise<{ ok: true; db: AppDb } | { ok: false; message?: string }> | null = null;
+
+export function invalidateSnapshotCache() {
+  inFlightSnapshotPromise = null;
+}
+
+export async function loadSharedSnapshot(explicitToken?: string, forceRefetch = false) {
+  if (forceRefetch) {
+    inFlightSnapshotPromise = null;
   }
-  const res = await fetch("/api/db/snapshot", {
-    cache: "no-store",
-    credentials: "include",
-    headers,
-  });
-  return readJson<{ ok: true; db: AppDb } | { ok: false; message?: string }>(res);
+
+  if (inFlightSnapshotPromise && !explicitToken) {
+    return inFlightSnapshotPromise;
+  }
+
+  const fetchPromise = (async () => {
+    try {
+      const headers: Record<string, string> = {
+        ...getAuthHeaders(),
+      };
+      if (explicitToken) {
+        headers["authorization"] = `Bearer ${explicitToken}`;
+      }
+      const res = await fetch("/api/db/snapshot", {
+        cache: "no-store",
+        credentials: "include",
+        headers,
+      });
+      return await readJson<{ ok: true; db: AppDb } | { ok: false; message?: string }>(res);
+    } finally {
+      if (!explicitToken) {
+        inFlightSnapshotPromise = null;
+      }
+    }
+  })();
+
+  if (!explicitToken) {
+    inFlightSnapshotPromise = fetchPromise;
+  }
+
+  return fetchPromise;
 }
 
 export async function loadAuditLogPage(page = 1, pageSize = 50) {
@@ -153,6 +211,7 @@ export async function loadAuditLogPage(page = 1, pageSize = 50) {
 }
 
 export async function runSharedCommand<T = unknown>(command: unknown) {
+  inFlightSnapshotPromise = null;
   const res = await fetch("/api/db/command", {
     method: "POST",
     credentials: "include",
@@ -162,6 +221,7 @@ export async function runSharedCommand<T = unknown>(command: unknown) {
     },
     body: JSON.stringify(command),
   });
+  inFlightSnapshotPromise = null;
   if (res.status === 401) {
     handleSessionExpired();
   }

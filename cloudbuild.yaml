@@ -1,0 +1,91 @@
+steps:
+  # 1. Install dependencies
+  - name: 'node:20-alpine'
+    id: 'install'
+    entrypoint: 'npm'
+    args: ['ci']
+
+  # 2. Run linter
+  - name: 'node:20-alpine'
+    id: 'lint'
+    entrypoint: 'npm'
+    args: ['run', 'lint']
+
+  # 3. Build application assets
+  - name: 'node:20-alpine'
+    id: 'build'
+    entrypoint: 'npm'
+    args: ['run', 'build']
+
+  # 4. Build immutable Docker container image with git metadata
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'docker-build'
+    args:
+      - 'build'
+      - '--build-arg'
+      - 'COMMIT_SHA=$COMMIT_SHA'
+      - '--build-arg'
+      - 'BUILD_ID=$BUILD_ID'
+      - '-t'
+      - 'asia-southeast1-docker.pkg.dev/$PROJECT_ID/cthr-repo/ctkhr:$COMMIT_SHA'
+      - '-t'
+      - 'asia-southeast1-docker.pkg.dev/$PROJECT_ID/cthr-repo/ctkhr:latest'
+      - '.'
+
+  # 5. Push container image to Artifact Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'docker-push'
+    args:
+      - 'push'
+      - '--all-tags'
+      - 'asia-southeast1-docker.pkg.dev/$PROJECT_ID/cthr-repo/ctkhr'
+
+  # 6. Deploy NEW candidate revision with NO production traffic (0%) and candidate tag
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'deploy-candidate-0-percent'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        gcloud run deploy ctkhr \
+          --image="asia-southeast1-docker.pkg.dev/$PROJECT_ID/cthr-repo/ctkhr:$COMMIT_SHA" \
+          --region="asia-southeast1" \
+          --platform="managed" \
+          --no-traffic \
+          --tag="candidate-$SHORT_SHA" \
+          --set-cloudsql-instances="gen-lang-client-0633734611:asia-southeast1:cthr-production" \
+          --set-env-vars="NODE_ENV=production,DB_PROVIDER=postgres,DATABASE_NAME=cthr_production,DATABASE_USER=cthr_app,SQL_DB_NAME=cthr_production,SQL_USER=cthr_app,INSTANCE_CONNECTION_NAME=gen-lang-client-0633734611:asia-southeast1:cthr-production,COMMIT_SHA=$COMMIT_SHA,BUILD_ID=$BUILD_ID" \
+          --set-secrets="SQL_PASSWORD=cthr-production-cthr-app-password:3,DB_PASSWORD=cthr-production-cthr-app-password:3"
+
+  # 7. Run automated pre-traffic candidate health & smoke test gate
+  - name: 'node:20-alpine'
+    id: 'verify-candidate-gate'
+    entrypoint: 'node'
+    args:
+      - 'scripts/deploy/verify-candidate.mjs'
+      - '--tag=candidate-$SHORT_SHA'
+      - '--region=asia-southeast1'
+      - '--service=ctkhr'
+      - '--project=$PROJECT_ID'
+
+  # 8. Promote candidate traffic 0% -> 100% ONLY after all checks pass
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'promote-traffic-100-percent'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        echo "Candidate verification passed. Shifting 100% traffic to tag candidate-$SHORT_SHA..."
+        gcloud run services update-traffic ctkhr \
+          --region="asia-southeast1" \
+          --to-tags="candidate-$SHORT_SHA=100"
+
+substitutions:
+  _REGION: 'asia-southeast1'
+  _SERVICE_NAME: 'ctkhr'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+images:
+  - 'asia-southeast1-docker.pkg.dev/$PROJECT_ID/cthr-repo/ctkhr:$COMMIT_SHA'
+  - 'asia-southeast1-docker.pkg.dev/$PROJECT_ID/cthr-repo/ctkhr:latest'

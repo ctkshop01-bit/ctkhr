@@ -123,7 +123,7 @@ export function buildPayslipSnapshot(params: {
     branchName: companySnapshot.branchName,
     socialSecurityNumberMasked: maskIdentifier(user.socialSecurityNumber, 4),
     taxIdMasked: maskIdentifier(user.socialSecurityNumber, 4),
-    bankAccountMasked: maskIdentifier(user.id, 4),
+    bankAccountMasked: maskIdentifier(user.bankAccountNumber, 4),
   };
 
   // Build attendance detail snapshot from PayrollItem properties
@@ -193,6 +193,7 @@ export function buildPayslipSnapshot(params: {
     taxPolicySnapshot: payrollItem.taxPolicySnapshot,
     taxCalculationSnapshot: payrollItem.taxCalculationSnapshot,
     isOfficial,
+    paymentDate: payrollItem.paymentDate || null,
     issuedAtISO: isOfficial ? nowISO() : undefined,
     createdAtISO: nowISO(),
   };

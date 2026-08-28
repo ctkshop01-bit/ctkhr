@@ -4,23 +4,61 @@ import Input from "@/components/ui/Input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useDbStore } from "@/stores/dbStore";
 import { useT } from "@/i18n/useT";
+import type { PerformanceSettings } from "@/types/domain";
 
 type Draft = { enabled: boolean; scoreBase: string; kpiBaseDefault: string; fullAttendanceBonus: string; allCompletedBonus: string; unfinishedTier1Penalty: string; unfinishedTier2Penalty: string; unfinishedTier3Penalty: string; taskUnfinishedThreshold: string; secondWarningPenalty: string; thirdWarningPenalty: string };
 const penaltyKeys = ["unfinishedTier1Penalty", "unfinishedTier2Penalty", "unfinishedTier3Penalty", "secondWarningPenalty", "thirdWarningPenalty"] as const;
 
-function createDraft(db: ReturnType<typeof useDbStore.getState>): Draft {
+function getSafePerfSettings(ps?: Partial<PerformanceSettings> | null): PerformanceSettings {
+  const s = ps || {};
+  const tr = (s.taskRules && typeof s.taskRules === "object" && !Array.isArray(s.taskRules) ? s.taskRules : {}) as Record<string, unknown>;
+  const wr = (s.warningRules && typeof s.warningRules === "object" && !Array.isArray(s.warningRules) ? s.warningRules : {}) as Record<string, unknown>;
   return {
-    enabled: db.performanceSettings.enabled,
-    scoreBase: String(db.performanceSettings.scoreBase),
-    kpiBaseDefault: (db.performanceSettings.kpiBaseDefaultCents / 100).toFixed(2),
-    fullAttendanceBonus: String(db.performanceSettings.fullAttendanceBonus),
-    allCompletedBonus: String(db.performanceSettings.taskRules.allCompletedBonus),
-    unfinishedTier1Penalty: String(Math.abs(db.performanceSettings.taskRules.unfinishedTier1Penalty)),
-    unfinishedTier2Penalty: String(Math.abs(db.performanceSettings.taskRules.unfinishedTier2Penalty)),
-    unfinishedTier3Penalty: String(Math.abs(db.performanceSettings.taskRules.unfinishedTier3Penalty)),
-    taskUnfinishedThreshold: String(db.performanceSettings.warningRules.taskUnfinishedThreshold),
-    secondWarningPenalty: String(Math.abs(db.performanceSettings.warningRules.secondWarningPenalty)),
-    thirdWarningPenalty: String(Math.abs(db.performanceSettings.warningRules.thirdWarningPenalty)),
+    enabled: s.enabled !== false,
+    scoreBase: Number(s.scoreBase ?? 100),
+    kpiBaseDefaultCents: Number(s.kpiBaseDefaultCents ?? 100000),
+    fullAttendanceBonus: Number(s.fullAttendanceBonus ?? 10),
+    kpiRateRules: Array.isArray(s.kpiRateRules) ? s.kpiRateRules : [],
+    taskRules: {
+      allCompletedBonus: Number(tr.allCompletedBonus ?? 2),
+      unfinishedTier1Penalty: Number(tr.unfinishedTier1Penalty ?? -1),
+      unfinishedTier2Penalty: Number(tr.unfinishedTier2Penalty ?? -3),
+      unfinishedTier3Penalty: Number(tr.unfinishedTier3Penalty ?? -5),
+      afterClockOutPenalty: Number(tr.afterClockOutPenalty ?? -1),
+      returnPenalty: Number(tr.returnPenalty ?? -2),
+      multiReturnExtraPenalty: Number(tr.multiReturnExtraPenalty ?? -2),
+    },
+    attendanceRules: s.attendanceRules || {
+      latePenalty: -2,
+      seriousLatePenalty: -4,
+      earlyLeavePenalty: -2,
+      seriousEarlyLeavePenalty: -4,
+      missingPunchPenalty: -3,
+    },
+    warningRules: {
+      lateThreshold: Number(wr.lateThreshold ?? 3),
+      earlyLeaveThreshold: Number(wr.earlyLeaveThreshold ?? 3),
+      taskUnfinishedThreshold: Number(wr.taskUnfinishedThreshold ?? 3),
+      secondWarningPenalty: Number(wr.secondWarningPenalty ?? -5),
+      thirdWarningPenalty: Number(wr.thirdWarningPenalty ?? -10),
+    },
+  };
+}
+
+function createDraft(dbState: ReturnType<typeof useDbStore.getState>): Draft {
+  const s = getSafePerfSettings(dbState.performanceSettings);
+  return {
+    enabled: s.enabled,
+    scoreBase: String(s.scoreBase),
+    kpiBaseDefault: (s.kpiBaseDefaultCents / 100).toFixed(2),
+    fullAttendanceBonus: String(s.fullAttendanceBonus),
+    allCompletedBonus: String(s.taskRules.allCompletedBonus),
+    unfinishedTier1Penalty: String(Math.abs(s.taskRules.unfinishedTier1Penalty)),
+    unfinishedTier2Penalty: String(Math.abs(s.taskRules.unfinishedTier2Penalty)),
+    unfinishedTier3Penalty: String(Math.abs(s.taskRules.unfinishedTier3Penalty)),
+    taskUnfinishedThreshold: String(s.warningRules.taskUnfinishedThreshold),
+    secondWarningPenalty: String(Math.abs(s.warningRules.secondWarningPenalty)),
+    thirdWarningPenalty: String(Math.abs(s.warningRules.thirdWarningPenalty)),
   };
 }
 
@@ -29,11 +67,12 @@ function NumberField({ label, unit, value, onChange, decimal = false }: { label:
 }
 
 export default function PerformanceSettings() {
+  const performanceSettings = useDbStore(state => state.performanceSettings);
   const db = useDbStore();
   const t = useT();
   const [draft, setDraft] = useState(() => createDraft(useDbStore.getState()));
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "invalid">("idle");
-  useEffect(() => setDraft(createDraft(db)), [db.performanceSettings]);
+  useEffect(() => setDraft(createDraft(useDbStore.getState())), [performanceSettings]);
   const update = (key: keyof Draft, value: string | boolean) => { setDraft(current => ({ ...current, [key]: value })); setSaveState("idle"); };
   const values = useMemo(() => Object.fromEntries(Object.entries(draft).filter(([key]) => key !== "enabled").map(([key, value]) => [key, Number(value)])) as Record<Exclude<keyof Draft, "enabled">, number>, [draft]);
   const valid = Object.values(values).every(value => Number.isFinite(value) && value >= 0)
@@ -45,10 +84,11 @@ export default function PerformanceSettings() {
     if (!valid) { setSaveState("invalid"); return; }
     setSaveState("saving");
     try {
+      const current = getSafePerfSettings(db.performanceSettings);
       await db.updatePerformanceSettings({
         enabled: draft.enabled, scoreBase: values.scoreBase, kpiBaseDefaultCents: Math.round(values.kpiBaseDefault * 100), fullAttendanceBonus: values.fullAttendanceBonus,
-        taskRules: { ...db.performanceSettings.taskRules, allCompletedBonus: values.allCompletedBonus, unfinishedTier1Penalty: -values.unfinishedTier1Penalty, unfinishedTier2Penalty: -values.unfinishedTier2Penalty, unfinishedTier3Penalty: -values.unfinishedTier3Penalty },
-        warningRules: { ...db.performanceSettings.warningRules, taskUnfinishedThreshold: values.taskUnfinishedThreshold, secondWarningPenalty: -values.secondWarningPenalty, thirdWarningPenalty: -values.thirdWarningPenalty },
+        taskRules: { ...current.taskRules, allCompletedBonus: values.allCompletedBonus, unfinishedTier1Penalty: -values.unfinishedTier1Penalty, unfinishedTier2Penalty: -values.unfinishedTier2Penalty, unfinishedTier3Penalty: -values.unfinishedTier3Penalty },
+        warningRules: { ...current.warningRules, taskUnfinishedThreshold: values.taskUnfinishedThreshold, secondWarningPenalty: -values.secondWarningPenalty, thirdWarningPenalty: -values.thirdWarningPenalty },
       });
       setSaveState("saved");
     } catch { setSaveState("error"); }

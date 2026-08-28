@@ -16,6 +16,7 @@ import {
   Edit2,
   Building2,
   Receipt,
+  Calendar,
 } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
@@ -738,6 +739,45 @@ export default function AdminPayroll() {
                 <span>{openItem.reviewReason}</span>
               </div>
             )}
+
+            {/* Payment Date Configuration */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-2xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    <Calendar className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                    <span>{t("admin.payroll.paymentDateLabel") || "Payment Date (发薪日期 / วันที่จ่ายเงิน)"}</span>
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {t("admin.payroll.paymentDateDesc") || "Individual payment date for this employee"}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="date"
+                    disabled={openItem.isLocked}
+                    value={openItem.paymentDate || ""}
+                    onChange={async (e) => {
+                      const newDate = e.target.value;
+                      await db.updatePayrollItem(openItem.id, { paymentDate: newDate });
+                    }}
+                    className="w-44 text-sm font-medium"
+                  />
+                  {openItem.paymentDate && !openItem.isLocked && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        await db.updatePayrollItem(openItem.id, { paymentDate: null });
+                      }}
+                      className="text-xs text-slate-500 hover:text-rose-600"
+                    >
+                      {t("action.clear")}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
 
             {/* Attendance & Leave Summary (3x2 Responsive Grid) */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4">

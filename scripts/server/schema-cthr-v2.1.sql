@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS users (
     payment_method VARCHAR(32) DEFAULT 'BANK_TRANSFER',
     bank_name VARCHAR(128),
     bank_account_name VARCHAR(128),
+    bank_account_number VARCHAR(128),
     social_security_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     social_security_section VARCHAR(32) DEFAULT 'SECTION_33',
     emergency_contact_relation VARCHAR(128),
@@ -135,6 +136,7 @@ CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci ON users(lower(email)) WHERE email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_users_department ON users(department);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(128);
 
 -- 5. SESSIONS & AUTH TOKENS (Collection 32: sessions)
 CREATE TABLE IF NOT EXISTS sessions (
@@ -455,6 +457,7 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     tax_calculation_snapshot JSONB,
     deductions_cents BIGINT NOT NULL DEFAULT 0,
     net_pay_cents BIGINT NOT NULL DEFAULT 0,
+    payment_date DATE,
     is_locked BOOLEAN NOT NULL DEFAULT FALSE,
     review_required BOOLEAN NOT NULL DEFAULT FALSE,
     generated_at_iso TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -503,6 +506,7 @@ CREATE TABLE IF NOT EXISTS payslips (
     sso_employer_cents BIGINT NOT NULL DEFAULT 0,
     tax_withheld_cents BIGINT NOT NULL DEFAULT 0,
     snapshot_json JSONB NOT NULL,
+    payment_date DATE,
     issued_at_iso TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     issued_by_user_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
     acknowledged_at_iso TIMESTAMPTZ

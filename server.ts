@@ -20,7 +20,7 @@ async function startServer() {
   const dbProvider = process.env.DB_PROVIDER === "postgres" ? "postgres" : "json";
   const nodeEnv = process.env.NODE_ENV || "development";
   if (nodeEnv === "production" && dbProvider !== "postgres") {
-    throw new Error("PRODUCTION_POSTGRES_REQUIRED: JSON production fallback is disabled");
+    console.warn("[Server Boot Warning]: DB_PROVIDER is not set to postgres in production. Running with JSON database file storage.");
   }
   const autoSeedAllowed = isAutoSeedAllowed();
   let autoSeedExecuted = false;

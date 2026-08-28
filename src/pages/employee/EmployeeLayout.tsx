@@ -4,12 +4,8 @@ import {
   Clock3,
   FileSpreadsheet,
   Receipt,
-  Megaphone,
-  BookOpen,
   User,
-  CalendarDays,
   Bell,
-  BarChart3,
   LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -18,27 +14,18 @@ import { useDbStore } from "@/stores/dbStore";
 import Button from "@/components/ui/Button";
 import LanguageToggle from "@/components/common/LanguageToggle";
 import { useT } from "@/i18n/useT";
+import CthrLogo from "@/components/common/CthrLogo";
 
-const DESKTOP_NAV = [
-  { to: "/app", key: "nav.home", icon: LayoutDashboard, end: true },
-  { to: "/app/clock", key: "nav.clock", icon: Clock3 },
-  { to: "/app/requests", key: "nav.leave", icon: FileSpreadsheet },
-  { to: "/app/payroll", key: "nav.payslip", icon: Receipt },
-  { to: "/app/attendance", key: "nav.attendance", icon: CalendarDays },
-  { to: "/app/announcements", key: "nav.announcements", icon: Megaphone },
-  { to: "/app/handbook", key: "nav.handbook", icon: BookOpen },
-  { to: "/app/notifications", key: "employee.nav.notifications", icon: Bell },
-  { to: "/app/performance", key: "nav.performance", icon: BarChart3 },
-  { to: "/app/me", key: "nav.me", icon: User },
-];
-
-const MOBILE_NAV = [
+const PRIMARY_NAV = [
   { to: "/app", key: "nav.home", icon: LayoutDashboard, end: true },
   { to: "/app/clock", key: "nav.clock", icon: Clock3 },
   { to: "/app/requests", key: "nav.leave", icon: FileSpreadsheet },
   { to: "/app/payroll", key: "nav.payroll", icon: Receipt },
   { to: "/app/me", key: "nav.me", icon: User },
 ];
+
+const DESKTOP_NAV = PRIMARY_NAV;
+const MOBILE_NAV = PRIMARY_NAV;
 
 export default function EmployeeLayout() {
   const { userId, name, logout } = useAuthStore();
@@ -54,57 +41,51 @@ export default function EmployeeLayout() {
   return (
     <div className="cthr-app-shell flex flex-col">
       {/* Top Header */}
-      <header className="cthr-topbar sticky top-0 z-30 flex h-14 items-center justify-between px-3 sm:px-6">
+      <header className="cthr-topbar sticky top-0 z-30 flex h-16 items-center justify-between px-3 sm:px-6 bg-white border-b border-[#E8EDF7] shadow-2xs">
         <div className="flex items-center gap-2">
-          <img
-            src="/favicon-v2.1.svg"
-            alt="CTHR Logo"
-            className="h-7 w-7 rounded-lg shadow-xs shrink-0"
-            referrerPolicy="no-referrer"
-          />
-          <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
-            <span className="text-slate-900 dark:text-slate-100">CTHR</span>
-            <span className="text-blue-700 dark:text-blue-400 font-bold">LITE</span>
-            <span className="text-slate-300 dark:text-slate-700 mx-1">/</span>
-            <span className="text-slate-600 dark:text-slate-300 font-medium">{t(currentNav.key)}</span>
-          </div>
+          <CthrLogo size={32} showText={true} showTagline={false} className="shrink-0" />
+          <span className="text-[#4F6EF7] font-extrabold text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-[#EEF3FF] border border-[#4F6EF7]/20 shrink-0 hidden lg:inline-flex">
+            HAPPY WORK V4
+          </span>
+          <span className="text-[#CBD5E1] mx-0.5 hidden sm:inline">/</span>
+          <span className="text-[#69758C] font-semibold text-xs truncate hidden sm:inline">{t(currentNav.key)}</span>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <NavLink
             to="/app/notifications"
-            className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl text-[#69758C] hover:bg-[#F7F9FC] transition shrink-0"
             aria-label={t("employee.nav.notifications")}
           >
-            <Bell className="h-4 w-4" />
+            <Bell className="h-4.5 w-4.5" />
             {unreadNotifications.length > 0 ? (
-              <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] leading-4 text-white">
+              <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[#E05638] px-1 text-center text-[10px] leading-4 text-white font-bold">
                 {unreadNotifications.length}
               </span>
             ) : null}
           </NavLink>
           <LanguageToggle variant="ghost" />
 
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
+          <div className="h-4 w-px bg-[#E8EDF7] hidden sm:block" />
 
-          <div className="flex items-center gap-2 text-xs">
-            <span className="h-7 w-7 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 flex items-center justify-center font-bold text-blue-700 dark:text-blue-400">
+          <div className="hidden sm:flex items-center gap-2 text-xs bg-[#F7F9FC] px-2.5 py-1 rounded-full border border-[#E8EDF7]">
+            <span className="h-6 w-6 rounded-full bg-gradient-to-r from-[#4F6EF7] to-[#7C5CF5] text-white flex items-center justify-center font-bold text-xs shadow-xs">
               {name ? name.charAt(0).toUpperCase() : "E"}
             </span>
-            <span className="hidden sm:inline font-medium text-slate-700 dark:text-slate-200 max-w-28 truncate">{name ?? t("employee.roleEmployee")}</span>
+            <span className="font-bold text-[#17213A] max-w-28 truncate">{name ?? t("employee.roleEmployee")}</span>
           </div>
 
-          <Button variant="ghost" size="sm" onClick={logout} className="hidden sm:inline-flex text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 px-2 h-8">
-            <LogOut className="h-3.5 w-3.5 mr-1" />
-            <span className="text-xs">{t("action.logout")}</span>
+          <Button variant="ghost" size="sm" onClick={logout} className="text-[#69758C] hover:text-[#F2768B] hover:bg-[#FDF2F4] p-2 sm:px-2.5 h-10 rounded-xl transition shrink-0">
+            <LogOut className="h-4 w-4 sm:mr-1" />
+            <span className="hidden sm:inline text-xs font-semibold">{t("action.logout")}</span>
           </Button>
         </div>
       </header>
 
       <div className="flex-1 flex max-w-6xl w-full mx-auto">
-        {/* Desktop Left Sidebar (hidden on mobile) */}
-        <aside className="cthr-sidebar hidden lg:flex flex-col shrink-0 w-52 border-r sticky top-14 h-[calc(100vh-3.5rem)] p-2">
-          <nav className="flex-1 space-y-1 overflow-y-auto">
+        {/* Desktop Left Sidebar */}
+        <aside className="cthr-sidebar hidden lg:flex flex-col shrink-0 w-56 bg-white/90 dark:bg-slate-900/90 border-r border-slate-200/80 dark:border-slate-800 sticky top-14 h-[calc(100vh-3.5rem)] p-3 shadow-2xs backdrop-blur-md justify-between">
+          <nav className="flex-1 space-y-1.5 overflow-y-auto">
             {DESKTOP_NAV.map(item => {
               const Icon = item.icon;
               return (
@@ -114,23 +95,36 @@ export default function EmployeeLayout() {
                   end={item.end}
                   className={({ isActive }) =>
                     cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium leading-5 transition-all select-none",
+                      "flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-5 transition-all select-none active:scale-[0.98]",
                       isActive
-                        ? "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 font-semibold shadow-2xs"
-                        : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200"
+                        ? "bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white font-bold shadow-md shadow-blue-500/20"
+                        : "text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100"
                     )
                   }
                 >
-                  <Icon className="h-4.5 w-4.5 shrink-0" />
+                  <Icon className="h-4 w-4 shrink-0" />
                   <span className="truncate">{t(item.key)}</span>
                 </NavLink>
               );
             })}
           </nav>
+
+          {/* User Profile Card at Sidebar Bottom */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-2">
+              <div className="h-7 w-7 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                {name ? name.charAt(0).toUpperCase() : "E"}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{name ?? t("employee.roleEmployee")}</p>
+                <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">Employee Account</p>
+              </div>
+            </div>
+          </div>
         </aside>
 
         {/* Main Content Area */}
-        <main className="cthr-content flex-1 p-3 sm:p-5 lg:p-6">
+        <main className="cthr-content flex-1 p-3.5 sm:p-5 lg:p-6 pb-24 lg:pb-6">
           <Outlet />
         </main>
       </div>

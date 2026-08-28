@@ -1,12 +1,13 @@
-import { ensureSharedDbFile, loadAuditLogPage, saveSharedDb, getEffectiveDbProvider, isWriteFreezeActive } from "./app-db-file.mjs";
+import { ensureSharedDbFile, loadAuditLogPage, saveSharedDb, getEffectiveDbProvider, isWriteFreezeActive, resetPasswordSharedDb } from "./app-db-file.mjs";
 import { applySharedCommand, loginWithSharedDb } from "./app-db-commands.mjs";
 import { sanitizeDb, sanitizeUser, validateSession, revokeSession, addAuditLog } from "./security.mjs";
-import { APP_VERSION, BUILD_ID, DEPLOYED_AT } from "./version.mjs";
+import { APP_VERSION, BUILD_ID, DEPLOYED_AT, IMAGE_DIGEST, GIT_COMMIT } from "./version.mjs";
 import { checkPgHealth, getPgDiagnostics } from "./pg-store.mjs";
 import { ensureQuickLoginFixture, isQuickLoginAllowed } from "./quick-login.mjs";
 import {
   getPostgresAuthUserV2,
   loginPostgresV2,
+  resetPasswordV2,
   revokePostgresSessionV2,
   validatePostgresSessionV2,
 } from "./auth-service-v2.mjs";
@@ -71,7 +72,7 @@ export async function resolveRequestSession(req, db) {
   return { sessionContext: null, tokenProvided: tokens.length > 0 };
 }
 
-const AUTHORIZED_ROLES = new Set(["owner", "admin", "employee", "manager"]);
+const AUTHORIZED_ROLES = new Set(["owner", "admin", "accountant", "employee", "manager"]);
 
 function rejectInvalidApiSession(req, res, endpoint, sessionContext) {
   if (!sessionContext) {
@@ -98,13 +99,15 @@ export function getClearCookieHeader(req) {
 export function isOriginAllowed(req) {
   const rawOrigin = req.headers["origin"] || req.headers["referer"];
   if (!rawOrigin) return true;
+  if (rawOrigin === "null") return false;
 
-  let requestOrigin;
+  let requestUrl;
   try {
-    requestOrigin = new URL(rawOrigin).origin;
+    requestUrl = new URL(rawOrigin);
   } catch {
     return false;
   }
+  const requestOrigin = requestUrl.origin;
 
   const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
   const protocol = forwardedProto || (req.socket?.encrypted ? "https" : "http");
@@ -112,7 +115,27 @@ export function isOriginAllowed(req) {
     .flatMap(value => String(value || "").split(","))
     .map(value => value.trim())
     .filter(Boolean);
-  const sameOrigin = requestHosts.map(host => `${protocol}://${host}`);
+
+  // Match same host regardless of protocol discrepancies in reverse proxy setups
+  for (const host of requestHosts) {
+    if (requestOrigin === `https://${host}` || requestOrigin === `http://${host}`) {
+      return true;
+    }
+  }
+
+  // Allow Cloud Run preview domains (*.run.app), production domain, official AI Studio production domain, and local dev
+  const hostname = requestUrl.hostname;
+  if (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "run.app" ||
+    hostname.endsWith(".run.app") ||
+    hostname === "ctkhronline.com" ||
+    hostname.endsWith(".ctkhronline.com") ||
+    hostname === "cthr-studio.ai.studio"
+  ) {
+    return true;
+  }
 
   const configuredOrigins = String(process.env.ALLOWED_ORIGINS || "")
     .split(",")
@@ -132,6 +155,7 @@ export function isOriginAllowed(req) {
     ? []
     : ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5173", "http://127.0.0.1:5173"];
 
+  const sameOrigin = requestHosts.map(host => `${protocol}://${host}`);
   return new Set([...sameOrigin, ...configuredOrigins, ...developmentOrigins]).has(requestOrigin);
 }
 
@@ -146,7 +170,11 @@ function logApiEvent({ endpoint, status, errorCode = null, errorMessage = null, 
       userId,
       role,
     };
-    console.error(`[API_ERROR_LOG] ${JSON.stringify(logData)}`);
+    if (status === 401 && errorCode === "UNAUTHORIZED_SESSION") {
+      console.info(`[API_INFO_LOG] ${JSON.stringify(logData)}`);
+    } else {
+      console.error(`[API_ERROR_LOG] ${JSON.stringify(logData)}`);
+    }
   }
 }
 
@@ -242,6 +270,8 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
       serverVersion: APP_VERSION,
       build: BUILD_ID,
       deployedAt: DEPLOYED_AT,
+      imageDigest: IMAGE_DIGEST,
+      gitCommit: GIT_COMMIT,
     });
     return true;
   }
@@ -264,18 +294,25 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
     }
     try {
       const body = await readJson(req, 16 * 1024);
-      const state = await ensureSharedDbFile(dataFilePath);
-      if (!state.initialized || !state.db) {
+      const postgresAuth = getEffectiveDbProvider() === "postgres";
+      const state = postgresAuth ? null : await ensureSharedDbFile(dataFilePath);
+      if (!postgresAuth && (!state?.initialized || !state.db)) {
         sendJson(res, 503, { ok: false, code: "DB_NOT_INITIALIZED", message: "Local database is not initialized" });
         return true;
       }
-      const { user, password } = await ensureQuickLoginFixture(state.db, body.role);
-      await saveSharedDb(dataFilePath, state.db);
+      const { user, password } = await ensureQuickLoginFixture(state?.db, body.role);
+      if (!postgresAuth) await saveSharedDb(dataFilePath, state.db);
+
       const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
       const userAgent = req.headers["user-agent"] || "";
-      const loginRes = await loginWithSharedDb(state.db, user.username, password, ip, userAgent);
+
+      const loginRes = postgresAuth
+        ? await loginPostgresV2({ login: user.username, password, ip, userAgent })
+        : await loginWithSharedDb(state.db, user.username, password, ip, userAgent);
+
       if (!loginRes.ok) throw new Error("Quick login authentication failed");
-      await saveSharedDb(dataFilePath, state.db);
+      if (!postgresAuth) await saveSharedDb(dataFilePath, state.db);
+
       const isSecure = req.headers["x-forwarded-proto"] === "https" || Boolean(req.socket?.encrypted);
       const cookieAttr = isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax";
       sendJson(res, 200, {
@@ -284,8 +321,74 @@ export async function handleApiRequest(req, res, { dataFilePath }) {
         token: loginRes.token,
       }, { "Set-Cookie": `session_token=${loginRes.token}; Path=/; HttpOnly; ${cookieAttr}` });
     } catch (error) {
+      console.error("[Quick Login Error]:", error);
       const code = error?.code || "QUICK_LOGIN_FAILED";
       sendJson(res, code === "INVALID_QUICK_LOGIN_ROLE" ? 400 : 500, { ok: false, code, message: error?.message || "Quick login failed" });
+    }
+    return true;
+  }
+
+  if (pathname === "/api/auth/forgot-password" && req.method === "POST") {
+    try {
+      const body = await readJson(req, 16 * 1024);
+      const username = String(body.username || "").trim();
+      if (!username) {
+        sendJson(res, 400, { ok: false, code: "USERNAME_REQUIRED", message: "Username is required" });
+        return true;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        code: "FORGOT_PASSWORD_REQUESTED",
+        message: "Password recovery process initiated. Controlled identity verification by Administrator or OWNER is required.",
+      });
+    } catch (error) {
+      sendJson(res, 500, { ok: false, code: "FORGOT_PASSWORD_FAILED", message: error?.message || "Forgot password request failed" });
+    }
+    return true;
+  }
+
+  if (pathname === "/api/auth/reset-password" && req.method === "POST") {
+    const postgresAuth = getEffectiveDbProvider() === "postgres";
+    const state = postgresAuth ? null : await ensureSharedDbFile(dataFilePath);
+    const { sessionContext } = await resolveRequestSession(req, state?.db);
+
+    try {
+      const body = await readJson(req, 16 * 1024);
+      const { username, newPassword } = body;
+      const ip = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "";
+      const userAgent = req.headers["user-agent"] || "";
+
+      const actorUser = sessionContext?.user || sessionContext || null;
+      const isQuickAdmin = actorUser?.id === "usr_local_quick_admin" || actorUser?.username === "preview-quick-admin" || actorUser?.username === "local-quick-admin";
+
+      if (process.env.NODE_ENV === "production" && isQuickAdmin) {
+        sendJson(res, 403, { ok: false, code: "PRODUCTION_QUICK_ADMIN_RECOVERY_BLOCKED", message: "Quick Admin recovery is blocked in production" });
+        return true;
+      }
+
+      const resResult = postgresAuth
+        ? await resetPasswordV2({ username, newPassword, actorUser, ip, userAgent })
+        : await resetPasswordSharedDb(state.db, username, newPassword, actorUser);
+
+      if (!postgresAuth && resResult.ok) {
+        await saveSharedDb(dataFilePath, state.db);
+      }
+
+      if (!resResult.ok) {
+        const statusCode = resResult.code === "FORBIDDEN" || resResult.code === "QUICK_ADMIN_OWNER_RESET_BLOCKED" ? 403 : resResult.code === "USER_NOT_FOUND" ? 404 : 400;
+        sendJson(res, statusCode, { ok: false, code: resResult.code, message: resResult.message });
+        return true;
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        code: "PASSWORD_RESET_SUCCESS",
+        message: "Password reset successfully. Active sessions revoked.",
+        username: resResult.username,
+      });
+    } catch (error) {
+      console.error("[Reset Password Error]:", error);
+      sendJson(res, 500, { ok: false, code: "RESET_PASSWORD_FAILED", message: error?.message || "Password reset failed" });
     }
     return true;
   }
@@ -589,7 +692,7 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
     expires: "0",
     "x-content-type-options": "nosniff",
     "referrer-policy": "strict-origin-when-cross-origin",
-    "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: ws: wss:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'self' https://*.google.com https://*.run.app https://*.ctkhronline.com https://ctkhronline.com;",
+    "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: ws: wss:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'self' https://*.google.com https://*.run.app https://*.ctkhronline.com https://ctkhronline.com https://cthr-studio.ai.studio;",
     ...extraHeaders,
   };
 

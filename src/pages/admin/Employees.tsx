@@ -43,19 +43,25 @@ export default function AdminEmployees() {
 
   // Modals & Drawers state
   const [formOpen, setFormOpen] = useState(false);
-  const [editingUser, setEditingUser] = useState<PublicUser | null>(null);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<PublicUser | null>(null);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
   const [salaryModalOpen, setSalaryModalOpen] = useState(false);
-  const [salaryUser, setSalaryUser] = useState<PublicUser | null>(null);
+  const [salaryUserId, setSalaryUserId] = useState<string | null>(null);
 
   const [pwdModalOpen, setPwdModalOpen] = useState(false);
-  const [pwdUser, setPwdUser] = useState<PublicUser | null>(null);
+  const [pwdUserId, setPwdUserId] = useState<string | null>(null);
 
   const [resignModalOpen, setResignModalOpen] = useState(false);
-  const [resignUser, setResignUser] = useState<PublicUser | null>(null);
+  const [resignUserId, setResignUserId] = useState<string | null>(null);
+
+  const selectedUser = useMemo(() => (selectedUserId ? users.find(u => u.id === selectedUserId) || null : null), [users, selectedUserId]);
+  const editingUser = useMemo(() => (editingUserId ? users.find(u => u.id === editingUserId) || null : null), [users, editingUserId]);
+  const salaryUser = useMemo(() => (salaryUserId ? users.find(u => u.id === salaryUserId) || null : null), [users, salaryUserId]);
+  const pwdUser = useMemo(() => (pwdUserId ? users.find(u => u.id === pwdUserId) || null : null), [users, pwdUserId]);
+  const resignUser = useMemo(() => (resignUserId ? users.find(u => u.id === resignUserId) || null : null), [users, resignUserId]);
 
   // All non-admin employees list
   const employeeUsers = useMemo(() => {
@@ -173,27 +179,27 @@ export default function AdminEmployees() {
   };
 
   const openViewProfile = (u: PublicUser) => {
-    setSelectedUser(u);
+    setSelectedUserId(u.id);
     setDrawerOpen(true);
   };
 
   const openEditDialog = (u: PublicUser) => {
-    setEditingUser(u);
+    setEditingUserId(u.id);
     setFormOpen(true);
   };
 
   const openSalaryDialog = (u: PublicUser) => {
-    setSalaryUser(u);
+    setSalaryUserId(u.id);
     setSalaryModalOpen(true);
   };
 
   const openPasswordDialog = (u: PublicUser) => {
-    setPwdUser(u);
+    setPwdUserId(u.id);
     setPwdModalOpen(true);
   };
 
   const openResignDialog = (u: PublicUser) => {
-    setResignUser(u);
+    setResignUserId(u.id);
     setResignModalOpen(true);
   };
 
@@ -211,7 +217,7 @@ export default function AdminEmployees() {
         </div>
         <Button
           onClick={() => {
-            setEditingUser(null);
+            setEditingUserId(null);
             setFormOpen(true);
           }}
           className="shadow-sm"
@@ -522,14 +528,10 @@ export default function AdminEmployees() {
         editingUser={editingUser}
         onClose={() => {
           setFormOpen(false);
-          setEditingUser(null);
+          setEditingUserId(null);
         }}
         onSuccess={async () => {
           await loadSharedSnapshot();
-          if (selectedUser && editingUser && selectedUser.id === editingUser.id) {
-            const updated = db.users.find(u => u.id === editingUser.id);
-            if (updated) setSelectedUser(updated);
-          }
         }}
       />
 
@@ -539,7 +541,7 @@ export default function AdminEmployees() {
         user={selectedUser}
         onClose={() => {
           setDrawerOpen(false);
-          setSelectedUser(null);
+          setSelectedUserId(null);
         }}
         onEdit={u => {
           setDrawerOpen(false);
@@ -562,14 +564,10 @@ export default function AdminEmployees() {
         user={salaryUser}
         onClose={() => {
           setSalaryModalOpen(false);
-          setSalaryUser(null);
+          setSalaryUserId(null);
         }}
         onSuccess={async () => {
           await loadSharedSnapshot();
-          if (selectedUser && salaryUser && selectedUser.id === salaryUser.id) {
-            const updated = db.users.find(u => u.id === salaryUser.id);
-            if (updated) setSelectedUser(updated);
-          }
         }}
       />
 
@@ -579,7 +577,7 @@ export default function AdminEmployees() {
         user={pwdUser}
         onClose={() => {
           setPwdModalOpen(false);
-          setPwdUser(null);
+          setPwdUserId(null);
         }}
         onSuccess={async () => {
           await loadSharedSnapshot();
@@ -592,14 +590,10 @@ export default function AdminEmployees() {
         user={resignUser}
         onClose={() => {
           setResignModalOpen(false);
-          setResignUser(null);
+          setResignUserId(null);
         }}
         onSuccess={async () => {
           await loadSharedSnapshot();
-          if (selectedUser && resignUser && selectedUser.id === resignUser.id) {
-            const updated = db.users.find(u => u.id === resignUser.id);
-            if (updated) setSelectedUser(updated);
-          }
         }}
       />
     </div>

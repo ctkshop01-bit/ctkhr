@@ -1,10 +1,12 @@
-import { Calendar, Shield, Globe, LogOut } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Calendar, Shield, Globe, LogOut, CalendarDays, Megaphone, BookOpen, Bell, BarChart3, ChevronRight } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import LanguageToggle from "@/components/common/LanguageToggle";
 import { useAuthStore } from "@/stores/authStore";
 import { useDbStore } from "@/stores/dbStore";
+import { useI18nStore } from "@/stores/i18nStore";
 import { useT } from "@/i18n/useT";
 
 const WEEKDAYS = [
@@ -20,6 +22,7 @@ const WEEKDAYS = [
 export default function EmployeeMe() {
   const { userId, name, logout } = useAuthStore();
   const db = useDbStore();
+  const lang = useI18nStore(s => s.lang);
   const t = useT();
 
   const user = db.users.find(u => u.id === userId);
@@ -47,6 +50,64 @@ export default function EmployeeMe() {
               </div>
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Mobile Quick Portal Navigation */}
+      <Card>
+        <CardHeader className="pb-2 border-b border-slate-100 dark:border-slate-800">
+          <CardTitle className="text-sm">{t("employee.home.quickShortcuts")}</CardTitle>
+        </CardHeader>
+        <CardContent className="p-2 divide-y divide-slate-100 dark:divide-slate-800/60">
+          <Link to="/app/clock?tab=history" className="flex items-center justify-between p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-lg transition-colors">
+            <div className="flex items-center gap-3">
+              <div className="h-8 w-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <CalendarDays className="h-4 w-4" />
+              </div>
+              <span className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200">{t("nav.attendance")}</span>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link>
+
+          <Link to="/app/announcements" className="flex items-center justify-between p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-lg transition-colors">
+            <div className="flex items-center gap-3">
+              <div className="h-8 w-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <Megaphone className="h-4 w-4" />
+              </div>
+              <span className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200">{t("nav.announcements")}</span>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link>
+
+          <Link to="/app/handbook" className="flex items-center justify-between p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-lg transition-colors">
+            <div className="flex items-center gap-3">
+              <div className="h-8 w-8 rounded-lg bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                <BookOpen className="h-4 w-4" />
+              </div>
+              <span className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200">{t("nav.handbook")}</span>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link>
+
+          <Link to="/app/notifications" className="flex items-center justify-between p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-lg transition-colors">
+            <div className="flex items-center gap-3">
+              <div className="h-8 w-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <Bell className="h-4 w-4" />
+              </div>
+              <span className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200">{t("employee.nav.notifications")}</span>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link>
+
+          <Link to="/app/performance" className="flex items-center justify-between p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-lg transition-colors">
+            <div className="flex items-center gap-3">
+              <div className="h-8 w-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                <BarChart3 className="h-4 w-4" />
+              </div>
+              <span className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200">{t("nav.performance")}</span>
+            </div>
+            <ChevronRight className="h-4 w-4 text-slate-400" />
+          </Link>
         </CardContent>
       </Card>
 
@@ -86,7 +147,9 @@ export default function EmployeeMe() {
               </div>
               <div>
                 <div className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200">{t("common.language")}</div>
-                <div className="text-[11px] text-slate-500">中文 / ไทย</div>
+                <div className="text-[11px] text-slate-500">
+                  {lang === "th" ? "ไทย" : lang === "zh" ? "中文" : "English"}
+                </div>
               </div>
             </div>
             <LanguageToggle variant="secondary" />

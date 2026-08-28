@@ -4,8 +4,9 @@ import Badge from "@/components/ui/Badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useAuthStore } from "@/stores/authStore";
 import { useDbStore } from "@/stores/dbStore";
+import { useI18nStore } from "@/stores/i18nStore";
 import { useT } from "@/i18n/useT";
-import { formatTHBFromCents, toMonthISO } from "@/utils/core";
+import { formatTHBFromCents, formatLocalizedDateTime, toMonthISO } from "@/utils/core";
 
 function resolveKpiRate(
   rules: Array<{ minScore: number; rate: number }>,
@@ -18,6 +19,7 @@ export default function EmployeePerformance() {
   const { userId } = useAuthStore();
   const db = useDbStore();
   const t = useT();
+  const lang = useI18nStore(s => s.lang);
   const month = toMonthISO(new Date());
 
   const events = useMemo(
@@ -31,15 +33,20 @@ export default function EmployeePerformance() {
   const summary = db.performanceMonthlySummaries.find(item => item.userId === userId && item.month === month);
 
   const derived = useMemo(() => {
+    const scoreBase = Number(db.performanceSettings?.scoreBase ?? 100);
+    const kpiRateRules = Array.isArray(db.performanceSettings?.kpiRateRules) && db.performanceSettings.kpiRateRules.length
+      ? db.performanceSettings.kpiRateRules
+      : [{ minScore: 95, rate: 1 }, { minScore: 90, rate: 0.9 }, { minScore: 80, rate: 0.8 }, { minScore: 70, rate: 0.6 }, { minScore: 0, rate: 0.5 }];
+    const kpiBaseDefaultCents = Number(db.performanceSettings?.kpiBaseDefaultCents ?? 100000);
+
     const taskScore = events.filter(item => item.category === "task").reduce((sum, item) => sum + item.scoreDelta, 0);
     const attendanceScore = events.filter(item => item.category === "attendance").reduce((sum, item) => sum + item.scoreDelta, 0);
     const rewardScore = events.filter(item => item.category === "reward").reduce((sum, item) => sum + item.scoreDelta, 0);
     const warningPenaltyScore = events.filter(item => item.category === "warning").reduce((sum, item) => sum + item.scoreDelta, 0);
     const manualAdjustmentScore = events.filter(item => item.category === "manual_adjustment").reduce((sum, item) => sum + item.scoreDelta, 0);
-    const finalScore =
-      db.performanceSettings.scoreBase + taskScore + attendanceScore + rewardScore + warningPenaltyScore + manualAdjustmentScore;
-    const kpiRate = resolveKpiRate(db.performanceSettings.kpiRateRules, finalScore);
-    const kpiPayoutCents = Math.round(db.performanceSettings.kpiBaseDefaultCents * kpiRate);
+    const finalScore = scoreBase + taskScore + attendanceScore + rewardScore + warningPenaltyScore + manualAdjustmentScore;
+    const kpiRate = resolveKpiRate(kpiRateRules, finalScore);
+    const kpiPayoutCents = Math.round(kpiBaseDefaultCents * kpiRate);
     return {
       finalScore,
       warningCount: warnings.length,
@@ -53,7 +60,7 @@ export default function EmployeePerformance() {
     warningCount: derived.warningCount,
     kpiRate: derived.kpiRate,
     kpiPayoutCents: derived.kpiPayoutCents,
-    kpiBaseCents: db.performanceSettings.kpiBaseDefaultCents,
+    kpiBaseCents: Number(db.performanceSettings?.kpiBaseDefaultCents ?? 100000),
   };
 
   const statCards = [
@@ -64,35 +71,35 @@ export default function EmployeePerformance() {
   ];
 
   return (
-    <div className="grid gap-4 pb-24 lg:pb-0">
+    <div className="space-y-6 pb-24 lg:pb-0 max-w-7xl mx-auto">
       <div>
-        <div className="text-2xl font-semibold tracking-tight text-zinc-100">{t("employee.performance.title")}</div>
-        <div className="mt-1 text-sm text-zinc-400">{t("employee.performance.subtitle")}</div>
+        <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">{t("employee.performance.title")}</div>
+        <div className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t("employee.performance.subtitle")}</div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {statCards.map(item => {
           const Icon = item.icon;
           return (
-            <Card key={item.key}>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <Icon className="h-4 w-4 text-emerald-300" />
+            <Card key={item.key} className="border-slate-200 dark:border-slate-800">
+              <CardHeader className="pb-2 border-b border-slate-100 dark:border-slate-800/80">
+                <CardTitle className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <Icon className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   {item.label}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="pt-0">
-                <div className="text-3xl font-semibold text-zinc-100">{item.value}</div>
+              <CardContent className="pt-3">
+                <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{item.value}</div>
               </CardContent>
             </Card>
           );
         })}
       </div>
 
-      <Card>
+      <Card className="border-slate-200 dark:border-slate-800">
         <CardHeader className="pb-3">
-          <CardTitle>{t("employee.performance.kpiForecast")}</CardTitle>
-          <CardDescription>
+          <CardTitle className="text-base font-semibold text-slate-900 dark:text-slate-100">{t("employee.performance.kpiForecast")}</CardTitle>
+          <CardDescription className="text-xs text-slate-600 dark:text-slate-400">
             {t("employee.performance.kpiForecastDesc", {
               base: formatTHBFromCents(current.kpiBaseCents),
               payout: formatTHBFromCents(current.kpiPayoutCents),
@@ -101,57 +108,57 @@ export default function EmployeePerformance() {
         </CardHeader>
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-[1.7fr_1fr]">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle>{t("employee.performance.eventList")}</CardTitle>
-            <CardDescription>{t("employee.performance.eventListDesc")}</CardDescription>
+      <div className="grid gap-6 xl:grid-cols-[1.7fr_1fr]">
+        <Card className="border-slate-200 dark:border-slate-800">
+          <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
+            <CardTitle className="text-base font-semibold text-slate-900 dark:text-slate-100">{t("employee.performance.eventList")}</CardTitle>
+            <CardDescription className="text-xs text-slate-600 dark:text-slate-400">{t("employee.performance.eventListDesc")}</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-3 pt-0">
+          <CardContent className="grid gap-3 pt-4">
             {events.length ? (
               events
                 .slice()
                 .sort((a, b) => (a.createdAtISO < b.createdAtISO ? 1 : -1))
                 .map(item => (
-                  <div key={item.id} className="rounded-2xl border border-zinc-900/60 bg-zinc-950/30 p-4">
+                  <div key={item.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-sm font-semibold text-zinc-100">{item.title}</div>
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{item.title}</div>
                       <Badge tone={item.scoreDelta >= 0 ? "good" : "warn"}>
                         {item.scoreDelta >= 0 ? `+${item.scoreDelta}` : item.scoreDelta}
                       </Badge>
                     </div>
-                    <div className="mt-2 text-xs text-zinc-400">{item.detail}</div>
-                    <div className="mt-2 text-[11px] text-zinc-500">{new Date(item.createdAtISO).toLocaleString()}</div>
+                    <div className="mt-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{item.detail}</div>
+                    <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">{formatLocalizedDateTime(item.createdAtISO, lang)}</div>
                   </div>
                 ))
             ) : (
-              <div className="rounded-2xl border border-zinc-900/60 bg-zinc-950/30 p-4 text-sm text-zinc-500">
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
                 {t("employee.performance.noEvents")}
               </div>
             )}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle>{t("employee.performance.warningList")}</CardTitle>
-            <CardDescription>{t("employee.performance.warningListDesc")}</CardDescription>
+        <Card className="border-slate-200 dark:border-slate-800">
+          <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
+            <CardTitle className="text-base font-semibold text-slate-900 dark:text-slate-100">{t("employee.performance.warningList")}</CardTitle>
+            <CardDescription className="text-xs text-slate-600 dark:text-slate-400">{t("employee.performance.warningListDesc")}</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-3 pt-0">
+          <CardContent className="grid gap-3 pt-4">
             {warnings.length ? (
               warnings.map(item => (
-                <div key={item.id} className="rounded-2xl border border-amber-500/20 bg-amber-500/10 p-4">
+                <div key={item.id} className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-semibold text-amber-100">{t(`employee.performance.warning.${item.warningType}`)}</div>
+                    <div className="text-sm font-semibold text-amber-900 dark:text-amber-200">{t(`employee.performance.warning.${item.warningType}`)}</div>
                     <Badge tone="warn">{t("employee.performance.warningBadge", { count: item.triggerCount })}</Badge>
                   </div>
-                  <div className="mt-2 text-xs text-amber-100/80">
+                  <div className="mt-2 text-xs text-amber-800 dark:text-amber-300">
                     {t("employee.performance.warningThreshold", { threshold: item.threshold })}
                   </div>
                 </div>
               ))
             ) : (
-              <div className="rounded-2xl border border-zinc-900/60 bg-zinc-950/30 p-4 text-sm text-zinc-500">
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
                 {t("employee.performance.noWarnings")}
               </div>
             )}

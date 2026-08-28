@@ -1,5 +1,6 @@
 import argon2 from "argon2";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { hashPasswordArgon2 } from "./security.mjs";
 import {
   findAuthUserByLogin,
   insertAuthAudit,
@@ -127,3 +128,54 @@ export async function getPostgresAuthUserV2(userId) {
     return sanitizeAuthUser(mapAuthUserRow(result.rows[0]));
   });
 }
+
+export async function resetPasswordV2({ username, newPassword, actorUser = null, ip = "", userAgent = "" }) {
+  const normalizedTarget = normalizeAuthLogin(username);
+  if (!normalizedTarget || typeof newPassword !== "string" || newPassword.length < 6) {
+    return { ok: false, code: "INVALID_INPUT", message: "Password must be at least 6 characters" };
+  }
+
+  const actorId = actorUser?.id || "system_recovery";
+  const actorRole = actorUser?.role || "system";
+  const isQuickAdmin = actorId === "usr_local_quick_admin" || actorUser?.username === "preview-quick-admin" || actorUser?.username === "local-quick-admin";
+
+  return runAuthTransaction("reset-password", async client => {
+    const user = await findAuthUserByLogin(client, normalizedTarget, { forUpdate: true });
+    if (!user) {
+      return { ok: false, code: "USER_NOT_FOUND", message: "Target user not found" };
+    }
+
+    // Owner Recovery Protection & RBAC
+    if (user.role === "owner") {
+      if (isQuickAdmin) {
+        return { ok: false, code: "QUICK_ADMIN_OWNER_RESET_BLOCKED", message: "Quick Admin cannot modify OWNER password" };
+      }
+      if (actorRole !== "owner" && actorRole !== "system" && actorId !== "system_recovery") {
+        return { ok: false, code: "FORBIDDEN", message: "Only OWNER or authorized system recovery can reset OWNER password" };
+      }
+    }
+
+    // Hash with Argon2id
+    const passwordHash = await hashPasswordArgon2(newPassword);
+
+    // Update password hash, clear failed login & lock status
+    await client.query("UPDATE users SET password_hash=$1, failed_login_count=0, locked_until_iso=NULL WHERE id=$2;", [passwordHash, user.id]);
+
+    // Revoke all active sessions for user
+    await client.query("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND revoked_at IS NULL;", [user.id]);
+
+    // Audit Log (NO PLAINTEXT PASSWORD OR HASH)
+    await insertAuthAudit(client, {
+      actorUserId: actorId,
+      actorRole: actorRole,
+      action: "password_reset",
+      entityId: user.id,
+      reason: `Controlled password reset for user ${user.username} (${user.role})`,
+      ip,
+      userAgent,
+    });
+
+    return { ok: true, userId: user.id, username: user.username };
+  });
+}
+

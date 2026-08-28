@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/stores/authStore";
 import { useDbStore } from "@/stores/dbStore";
+import { useI18nStore } from "@/stores/i18nStore";
 import Tabs from "@/components/ui/Tabs";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
@@ -23,7 +24,7 @@ import Select from "@/components/ui/Select";
 import Textarea from "@/components/ui/Textarea";
 import Badge from "@/components/ui/Badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
-import { formatDateCN, formatTimeHM, toMonthISO, toDateISO } from "@/utils/core";
+import { formatLocalizedDate, formatTimeHM, toMonthISO, toDateISO } from "@/utils/core";
 import { calculateLeaveDuration } from "@/utils/leaveReconciliation";
 import { useT } from "@/i18n/useT";
 import { LeaveType, LeavePaidStatus, LeaveDurationMode, LeaveHalfDayPeriod } from "@/types/domain";
@@ -42,6 +43,7 @@ export default function EmployeeRequests() {
   const { userId } = useAuthStore();
   const db = useDbStore();
   const t = useT();
+  const lang = useI18nStore(s => s.lang);
   const [tab, setTab] = useState<"leave" | "overtime">("leave");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [leaveStatusFilter, setLeaveStatusFilter] = useState<string>("all");
@@ -795,7 +797,7 @@ export default function EmployeeRequests() {
                               </span>
                             </div>
                             <div className="text-xs text-slate-500">
-                              {formatDateCN(r.startISO)} {formatTimeHM(r.startISO)} ~ {formatDateCN(r.endISO)}{" "}
+                              {formatLocalizedDate(r.startISO, lang)} {formatTimeHM(r.startISO)} ~ {formatLocalizedDate(r.endISO, lang)}{" "}
                               {formatTimeHM(r.endISO)}
                             </div>
                             <div className="text-xs text-slate-600 dark:text-zinc-400 pt-0.5">
@@ -953,7 +955,7 @@ export default function EmployeeRequests() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="space-y-1">
                             <div className="text-xs text-slate-500">
-                              {formatDateCN(r.startISO)} {formatTimeHM(r.startISO)} ~ {formatDateCN(r.endISO)}{" "}
+                              {formatLocalizedDate(r.startISO, lang)} {formatTimeHM(r.startISO)} ~ {formatLocalizedDate(r.endISO, lang)}{" "}
                               {formatTimeHM(r.endISO)}
                             </div>
                             <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200">

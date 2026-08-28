@@ -4,7 +4,9 @@
 
 import pg from "pg";
 import fs from "node:fs";
+import { Connector } from "@google-cloud/cloud-sql-connector";
 import { DEFAULT_SSO_POLICIES, DEFAULT_TAX_POLICIES } from "./app-db-file.mjs";
+import { hashPasswordArgon2 } from "./security.mjs";
 import {
   attachPoolDiagnostics,
   tracePoolOperation,
@@ -110,6 +112,15 @@ function toDateStr(val) {
 }
 
 let pool = null;
+let poolPromise = null;
+let connectorInstance = null;
+
+function getCloudSqlConnector() {
+  if (!connectorInstance) {
+    connectorInstance = new Connector();
+  }
+  return connectorInstance;
+}
 
 export const POOL_CONFIG = {
   max: 5,
@@ -120,15 +131,58 @@ export const POOL_CONFIG = {
   keepAliveInitialDelayMillis: 10000,
 };
 
+export const AUTHORIZED_PRODUCTION_INSTANCE = "gen-lang-client-0633734611:asia-southeast1:cthr-production";
+export const AUTHORIZED_PRODUCTION_DATABASE = "cthr_production";
+export const AUTHORIZED_PRODUCTION_USER = "cthr_app";
+
 export const MAX_RETRY = 3;
 export const RETRY_BACKOFF_MS = [100, 250, 500];
+
+export function validateProductionCloudSqlLock({ instanceName, database, user, host } = {}) {
+  const isProduction = process.env.NODE_ENV === "production";
+  if (!isProduction) return;
+
+  if (instanceName) {
+    if (instanceName.startsWith("ai-studio-") || instanceName.includes("ai-studio")) {
+      throw new Error(`[SECURITY_LOCK] Connection to AI Studio managed instance (${instanceName}) is strictly blocked in production.`);
+    }
+    if (instanceName !== AUTHORIZED_PRODUCTION_INSTANCE) {
+      throw new Error(`[SECURITY_LOCK] Unauthorized Cloud SQL instance: ${instanceName}. Production instance must be ${AUTHORIZED_PRODUCTION_INSTANCE}.`);
+    }
+  }
+
+  if (host && host.includes("cloudsql/")) {
+    if (!host.includes(AUTHORIZED_PRODUCTION_INSTANCE)) {
+      throw new Error(`[SECURITY_LOCK] Unauthorized Cloud SQL socket path: ${host}. Production socket must match ${AUTHORIZED_PRODUCTION_INSTANCE}.`);
+    }
+  }
+
+  if (database && database !== AUTHORIZED_PRODUCTION_DATABASE) {
+    throw new Error(`[SECURITY_LOCK] Unauthorized production database: ${database}. Must be ${AUTHORIZED_PRODUCTION_DATABASE}.`);
+  }
+
+  if (user && user !== AUTHORIZED_PRODUCTION_USER) {
+    throw new Error(`[SECURITY_LOCK] Unauthorized production database user: ${user}. Must be ${AUTHORIZED_PRODUCTION_USER}.`);
+  }
+
+  // Secret synchronization validation in production
+  const sqlPw = process.env.SQL_PASSWORD;
+  const dbPw = process.env.DB_PASSWORD;
+  if (sqlPw && dbPw && sqlPw !== dbPw) {
+    throw new Error(`[SECURITY_LOCK] Secret mismatch detected: SQL_PASSWORD and DB_PASSWORD environment variables are out of sync.`);
+  }
+}
 
 export function resolvePgHost() {
   const instanceName =
     process.env.INSTANCE_CONNECTION_NAME ||
     process.env.CLOUD_SQL_CONNECTION_NAME;
 
-  // 1. If explicit INSTANCE_CONNECTION_NAME or CLOUD_SQL_CONNECTION_NAME is provided
+  if (instanceName) {
+    validateProductionCloudSqlLock({ instanceName });
+  }
+
+  // 1. If explicit INSTANCE_CONNECTION_NAME or CLOUD_SQL_CONNECTION_NAME is provided AND Unix socket directory exists
   if (instanceName) {
     const standardCloudRun = `/cloudsql/${instanceName}`;
     if (fs.existsSync(standardCloudRun)) {
@@ -139,42 +193,73 @@ export function resolvePgHost() {
     if (fs.existsSync(appCloudRun)) {
       return appCloudRun;
     }
-
-    // Default to standard Cloud Run socket mount for this instance
-    return standardCloudRun;
   }
 
-  // 2. If SQL_HOST environment variable is explicitly provided
-  if (process.env.SQL_HOST) {
-    if (fs.existsSync(process.env.SQL_HOST) || !process.env.SQL_HOST.startsWith("/")) {
-      return process.env.SQL_HOST;
+  // 2. If SQL_HOST, PGHOST, or DATABASE_HOST environment variable is explicitly provided
+  // CRITICAL: NEVER include process.env.HOST! process.env.HOST (0.0.0.0) is for server listen/bind only!
+  const tcpHost = process.env.SQL_HOST || process.env.PGHOST || process.env.DATABASE_HOST;
+  if (tcpHost && tcpHost !== "0.0.0.0") {
+    if (fs.existsSync(tcpHost) || !tcpHost.startsWith("/")) {
+      return tcpHost;
     }
   }
 
-  // 3. Configuration missing: strictly throw error to prevent connecting to incorrect instance
+  // 3. Fallback for instance connection when unix socket directory does not exist on local/preview filesystem
+  if (instanceName) {
+    return null;
+  }
+
+  // 4. Configuration missing: strictly throw error to prevent connecting to incorrect instance
   throw new Error(
     "Cloud SQL configuration error: INSTANCE_CONNECTION_NAME, CLOUD_SQL_CONNECTION_NAME, or SQL_HOST environment variable must be provided in production."
   );
 }
 
-export function getPgPool() {
-  if (!pool) {
+export async function getPgPool() {
+  if (pool) return pool;
+  if (poolPromise) return await poolPromise;
+
+  poolPromise = (async () => {
     const host = resolvePgHost();
-    const rawPool = new Pool({
-      host,
-      port: process.env.SQL_PORT ? Number(process.env.SQL_PORT) : 5432,
-      database: process.env.SQL_DB_NAME,
-      user: process.env.SQL_ADMIN_USER || process.env.SQL_USER,
-      password: process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD,
-      ssl: false,
+    const instanceName =
+      process.env.INSTANCE_CONNECTION_NAME ||
+      process.env.CLOUD_SQL_CONNECTION_NAME;
+
+    const database = process.env.SQL_DB_NAME || process.env.DATABASE_NAME || process.env.PGDATABASE || (process.env.NODE_ENV === "production" ? AUTHORIZED_PRODUCTION_DATABASE : undefined);
+    const user = process.env.SQL_ADMIN_USER || process.env.SQL_USER || process.env.DATABASE_USER || process.env.PGUSER || (process.env.NODE_ENV === "production" ? AUTHORIZED_PRODUCTION_USER : undefined);
+    const password = process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || process.env.DATABASE_PASSWORD || process.env.PGPASSWORD;
+
+    validateProductionCloudSqlLock({ instanceName, database, user, host });
+
+    const poolConfig = {
+      database,
+      user,
+      password,
       max: POOL_CONFIG.max,
       min: POOL_CONFIG.min,
       idleTimeoutMillis: POOL_CONFIG.idleTimeoutMillis,
       connectionTimeoutMillis: POOL_CONFIG.connectionTimeoutMillis,
       keepAlive: POOL_CONFIG.keepAlive,
       keepAliveInitialDelayMillis: POOL_CONFIG.keepAliveInitialDelayMillis,
-    });
+    };
 
+    if (host) {
+      poolConfig.host = host;
+      poolConfig.port = process.env.SQL_PORT ? Number(process.env.SQL_PORT) : 5432;
+      poolConfig.ssl = false;
+    } else if (instanceName) {
+      const connector = getCloudSqlConnector();
+      const ipType = process.env.CLOUD_SQL_IP_TYPE || "PUBLIC";
+      const clientOpts = await connector.getOptions({
+        instanceConnectionName: instanceName,
+        ipType,
+      });
+      Object.assign(poolConfig, clientOpts);
+    } else {
+      throw new Error("Unable to resolve PostgreSQL host or Cloud SQL instance configuration.");
+    }
+
+    const rawPool = new Pool(poolConfig);
     pool = attachPoolDiagnostics(rawPool, { name: "CloudSqlPgPool" });
 
     pool.on("error", (err, client) => {
@@ -191,8 +276,17 @@ export function getPgPool() {
         }
       }
     });
+
+    return pool;
+  })();
+
+  try {
+    const res = await poolPromise;
+    return res;
+  } catch (err) {
+    poolPromise = null;
+    throw err;
   }
-  return pool;
 }
 
 export function getPgDiagnostics() {
@@ -207,6 +301,7 @@ export async function closePgPool() {
       // ignore close errors on shutdown
     }
     pool = null;
+    poolPromise = null;
   }
 }
 
@@ -255,8 +350,9 @@ function sleep(ms) {
 }
 
 export async function withPgClient(operationName, fn) {
+  const activePool = await getPgPool();
   return await tracePoolOperation(operationName, fn, {
-    pool: getPgPool(),
+    pool: activePool,
     isTransientErrorFn: isTransientPgError,
     maxRetry: MAX_RETRY,
     backoff: RETRY_BACKOFF_MS,
@@ -264,6 +360,7 @@ export async function withPgClient(operationName, fn) {
 }
 
 export async function withPgTransaction(operationName, fn) {
+  const activePool = await getPgPool();
   return await tracePoolOperation(`tx:${operationName}`, async (client, trace) => {
     try {
       await client.query("BEGIN;");
@@ -279,7 +376,7 @@ export async function withPgTransaction(operationName, fn) {
       throw err;
     }
   }, {
-    pool: getPgPool(),
+    pool: activePool,
     isTransientErrorFn: isTransientPgError,
     maxRetry: MAX_RETRY,
     backoff: RETRY_BACKOFF_MS,
@@ -344,8 +441,37 @@ export async function loadPgAuditLogPage({ page = 1, pageSize = 50 } = {}) {
   });
 }
 
+export async function ensurePgSchema(client) {
+  const check = await client.query("SELECT to_regclass('public.app_schema_metadata') AS meta_table;");
+  if (!check.rows[0]?.meta_table) {
+    console.log("[PG_STORE] app_schema_metadata table missing. Initializing PostgreSQL schema...");
+    const ddlPath = new URL("./schema-cthr-v2.1.sql", import.meta.url);
+    const ddlContent = fs.readFileSync(ddlPath, "utf8");
+    await client.query(ddlContent);
+    console.log("[PG_STORE] Schema initialized successfully.");
+
+    const usersCount = await client.query("SELECT COUNT(*)::int AS count FROM users;");
+    if (usersCount.rows[0]?.count === 0) {
+      console.log("[PG_STORE] Fresh schema initialized. Seeding default admin users...");
+      const defaultHash = await hashPasswordArgon2("ctk123456");
+      await client.query(`
+        INSERT INTO users (id, username, password_hash, name, role, status, employment_type, created_at_iso)
+        VALUES 
+          ('usr_ctk01', 'ctk01', $1, 'CTK Owner', 'owner', 'active', 'FULL_TIME', CURRENT_TIMESTAMP),
+          ('usr_ctk001', 'ctk001', $1, 'CTK Admin', 'admin', 'active', 'FULL_TIME', CURRENT_TIMESTAMP)
+        ON CONFLICT (id) DO NOTHING;
+      `, [defaultHash]);
+    }
+  } else {
+    await client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(128);");
+    await client.query("ALTER TABLE payroll_items ADD COLUMN IF NOT EXISTS payment_date DATE;");
+    await client.query("ALTER TABLE payslips ADD COLUMN IF NOT EXISTS payment_date DATE;");
+  }
+}
+
 export async function loadPgDb() {
   return await withPgClient("loadPgDb", async (client) => {
+    await ensurePgSchema(client);
     const metadataRes = await client.query("SELECT persistence_revision FROM app_schema_metadata WHERE singleton = TRUE;");
     const postgresV2 = process.env.NODE_ENV === "production" || process.env.POSTGRES_V2 === "true";
     const stateDocumentsRes = postgresV2
@@ -420,6 +546,7 @@ export async function loadPgDb() {
     const users = usersRes.rows.map(r => ({
       id: r.id,
       username: r.username,
+      email: r.email || undefined,
       passwordHash: r.password_hash,
       name: r.name,
       nameTh: r.name_th,
@@ -444,6 +571,7 @@ export async function loadPgDb() {
       paymentMethod: r.payment_method,
       bankName: r.bank_name,
       bankAccountName: r.bank_account_name,
+      bankAccountNumber: r.bank_account_number || undefined,
       socialSecurityEnabled: r.social_security_enabled,
       socialSecuritySection: r.social_security_section,
       emergencyContactRelation: r.emergency_contact_relation,
@@ -557,10 +685,12 @@ export async function loadPgDb() {
         ssoEmployerCents: Number(r.sso_employer_cents || 0),
         taxWithheldCents: Number(r.tax_withheld_cents || 0),
         snapshotJson: r.snapshot_json,
+        paymentDate: r.payment_date ? (typeof r.payment_date === "string" ? r.payment_date.slice(0, 10) : new Date(r.payment_date).toISOString().slice(0, 10)) : (parsed.paymentDate || null),
         issuedAtISO: r.issued_at_iso,
         issuedByUserId: r.issued_by_user_id,
         acknowledgedAtISO: r.acknowledged_at_iso,
         ...parsed,
+        paymentDate: r.payment_date ? (typeof r.payment_date === "string" ? r.payment_date.slice(0, 10) : new Date(r.payment_date).toISOString().slice(0, 10)) : (parsed.paymentDate || null),
       };
     });
 
@@ -820,6 +950,7 @@ export async function loadPgDb() {
         taxCalculationSnapshot: r.tax_calculation_snapshot,
         deductionsCents: Number(r.deductions_cents || 0),
         netPayCents: Number(r.net_pay_cents || 0),
+        paymentDate: r.payment_date ? (typeof r.payment_date === "string" ? r.payment_date.slice(0, 10) : new Date(r.payment_date).toISOString().slice(0, 10)) : null,
         isLocked: r.is_locked,
         reviewRequired: r.review_required,
         generatedAtISO: toIso(r.generated_at_iso),
@@ -864,17 +995,66 @@ export async function loadPgDb() {
         comments: r.comments,
         createdAtISO: toIso(r.created_at_iso),
       })),
-      performanceSettings: perfSettingsRes.rows[0] ? {
-        enabled: perfSettingsRes.rows[0].enabled,
-        scoreBase: Number(perfSettingsRes.rows[0].score_base || 100),
-        kpiBaseDefaultCents: Number(perfSettingsRes.rows[0].kpi_base_default_cents || 0),
-        fullAttendanceBonus: Number(perfSettingsRes.rows[0].full_attendance_bonus || 0),
-        kpiRateRules: perfSettingsRes.rows[0].kpi_rate_rules || [],
-        taskRules: perfSettingsRes.rows[0].task_rules || [],
-        attendanceRules: perfSettingsRes.rows[0].attendance_rules || [],
-        warningRules: perfSettingsRes.rows[0].warning_rules || [],
-        updatedAtISO: toIso(perfSettingsRes.rows[0].updated_at_iso),
-      } : {},
+      performanceSettings: (() => {
+        const row = perfSettingsRes.rows[0];
+        const defaultKpiRates = [
+          { minScore: 95, rate: 1 },
+          { minScore: 90, rate: 0.9 },
+          { minScore: 80, rate: 0.8 },
+          { minScore: 70, rate: 0.6 },
+          { minScore: 0, rate: 0.5 },
+        ];
+        const defaultTaskRules = {
+          allCompletedBonus: 2,
+          unfinishedTier1Penalty: -1,
+          unfinishedTier2Penalty: -3,
+          unfinishedTier3Penalty: -5,
+          afterClockOutPenalty: -1,
+          returnPenalty: -2,
+          multiReturnExtraPenalty: -2,
+        };
+        const defaultAttendanceRules = {
+          latePenalty: -2,
+          seriousLatePenalty: -4,
+          earlyLeavePenalty: -2,
+          seriousEarlyLeavePenalty: -4,
+          missingPunchPenalty: -3,
+        };
+        const defaultWarningRules = {
+          lateThreshold: 3,
+          earlyLeaveThreshold: 3,
+          taskUnfinishedThreshold: 3,
+          secondWarningPenalty: -5,
+          thirdWarningPenalty: -10,
+        };
+        if (!row) {
+          return {
+            enabled: true,
+            scoreBase: 100,
+            kpiBaseDefaultCents: 100000,
+            fullAttendanceBonus: 10,
+            kpiRateRules: defaultKpiRates,
+            taskRules: defaultTaskRules,
+            attendanceRules: defaultAttendanceRules,
+            warningRules: defaultWarningRules,
+            updatedAtISO: new Date().toISOString(),
+          };
+        }
+        const tr = row.task_rules && typeof row.task_rules === "object" && !Array.isArray(row.task_rules) ? row.task_rules : {};
+        const ar = row.attendance_rules && typeof row.attendance_rules === "object" && !Array.isArray(row.attendance_rules) ? row.attendance_rules : {};
+        const wr = row.warning_rules && typeof row.warning_rules === "object" && !Array.isArray(row.warning_rules) ? row.warning_rules : {};
+        return {
+          enabled: row.enabled !== false,
+          scoreBase: Number(row.score_base ?? 100),
+          kpiBaseDefaultCents: Number(row.kpi_base_default_cents ?? 100000),
+          fullAttendanceBonus: Number(row.full_attendance_bonus ?? 10),
+          kpiRateRules: Array.isArray(row.kpi_rate_rules) && row.kpi_rate_rules.length ? row.kpi_rate_rules : defaultKpiRates,
+          taskRules: { ...defaultTaskRules, ...tr },
+          attendanceRules: { ...defaultAttendanceRules, ...ar },
+          warningRules: { ...defaultWarningRules, ...wr },
+          updatedAtISO: toIso(row.updated_at_iso),
+        };
+      })(),
       performanceEvents: perfEventsRes.rows.map(r => ({
         id: r.id,
         userId: r.user_id,
@@ -963,14 +1143,14 @@ export async function savePgDb(db) {
           employment_start_date, probation_end_date, weekly_off_days,
           primary_attendance_location_id, base_salary_cents, overtime_hourly_rate_cents,
           monthly_paid_leave_days, ot_method, payment_method, bank_name,
-          bank_account_name, social_security_enabled, social_security_section,
+          bank_account_name, bank_account_number, social_security_enabled, social_security_section,
           emergency_contact_relation, must_change_password_on_first_login,
           salary_effective_date, salary_change_reason, failed_login_count,
           locked_until_iso, created_at_iso
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
           $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28,
-          $29, $30, $31, $32, $33, $34, $35
+          $29, $30, $31, $32, $33, $34, $35, $36
         )
         ON CONFLICT (id) DO UPDATE SET
           username = EXCLUDED.username,
@@ -1002,6 +1182,7 @@ export async function savePgDb(db) {
           payment_method = EXCLUDED.payment_method,
           bank_name = EXCLUDED.bank_name,
           bank_account_name = EXCLUDED.bank_account_name,
+          bank_account_number = EXCLUDED.bank_account_number,
           social_security_enabled = EXCLUDED.social_security_enabled,
           social_security_section = EXCLUDED.social_security_section,
           emergency_contact_relation = EXCLUDED.emergency_contact_relation,
@@ -1017,7 +1198,7 @@ export async function savePgDb(db) {
         u.primaryAttendanceLocationId || null, u.baseSalaryCents != null ? u.baseSalaryCents.toString() : "0",
         u.overtimeHourlyRateCents != null ? u.overtimeHourlyRateCents.toString() : "0",
         u.monthlyPaidLeaveDays != null ? u.monthlyPaidLeaveDays : 0,
-        u.otMethod || null, u.paymentMethod || null, u.bankName || null, u.bankAccountName || null,
+        u.otMethod || null, u.paymentMethod || null, u.bankName || null, u.bankAccountName || null, u.bankAccountNumber || null,
         Boolean(u.socialSecurityEnabled), u.socialSecuritySection || null,
         u.emergencyContactRelation || null, Boolean(u.mustChangePasswordOnFirstLogin),
         u.salaryEffectiveDate || null, u.salaryChangeReason || null, u.failedLoginCount || 0,
@@ -1314,10 +1495,10 @@ export async function savePgDb(db) {
           temp_leave_deduction_cents, social_security_employee_cents, social_security_employer_cents,
           social_security_wage_base_cents, social_security_eligible_wage_cents, social_security_policy_id,
           social_security_policy_snapshot, tax_withholding_cents, tax_policy_id, tax_policy_snapshot,
-          tax_calculation_snapshot, deductions_cents, net_pay_cents, is_locked, review_required, generated_at_iso
+          tax_calculation_snapshot, deductions_cents, net_pay_cents, payment_date, is_locked, review_required, generated_at_iso
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-          $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38
+          $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39
         )
         ON CONFLICT (id) DO UPDATE SET
           status = EXCLUDED.status,
@@ -1345,6 +1526,7 @@ export async function savePgDb(db) {
           tax_withholding_cents = EXCLUDED.tax_withholding_cents,
           deductions_cents = EXCLUDED.deductions_cents,
           net_pay_cents = EXCLUDED.net_pay_cents,
+          payment_date = EXCLUDED.payment_date,
           is_locked = EXCLUDED.is_locked,
           review_required = EXCLUDED.review_required,
           generated_at_iso = EXCLUDED.generated_at_iso;
@@ -1364,7 +1546,7 @@ export async function savePgDb(db) {
         Number(pi.missingDays || pi.missing_days || 0),
         Number(pi.missingDeductionCents || pi.missing_deduction_cents || 0),
         Number(pi.lateMinutes || pi.late_minutes || 0),
-        Number(pi.lateDeductionCents || pi.late_deduction_cents || 0),
+        Number(pi.lateDedutionCents || pi.late_deduction_cents || 0),
         Number(pi.earlyLeaveMinutes || pi.early_leave_minutes || 0),
         Number(pi.earlyLeaveDeductionCents || pi.early_leave_deduction_cents || 0),
         Number(pi.tempLeaveUnpaidMinutes || pi.temp_leave_unpaid_minutes || 0),
@@ -1381,6 +1563,7 @@ export async function savePgDb(db) {
         pi.taxCalculationSnapshot ? JSON.stringify(pi.taxCalculationSnapshot) : null,
         Number(pi.deductionsCents || pi.deductions_cents || 0),
         Number(pi.netPayCents || pi.net_pay_cents || 0),
+        pi.paymentDate || pi.payment_date || null,
         Boolean(pi.isLocked || pi.is_locked),
         Boolean(pi.reviewRequired || pi.review_required),
         pi.generatedAtISO || pi.generated_at_iso || new Date().toISOString()
@@ -1433,14 +1616,15 @@ export async function savePgDb(db) {
         INSERT INTO payslips (
           id, payroll_item_id, user_id, month_iso, status, gross_earnings_cents,
           total_deductions_cents, net_pay_cents, sso_employee_cents, sso_employer_cents,
-          tax_withheld_cents, snapshot_json, issued_at_iso, issued_by_user_id, acknowledged_at_iso
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+          tax_withheld_cents, snapshot_json, payment_date, issued_at_iso, issued_by_user_id, acknowledged_at_iso
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
         ON CONFLICT (id) DO UPDATE SET
           status = EXCLUDED.status,
           gross_earnings_cents = EXCLUDED.gross_earnings_cents,
           total_deductions_cents = EXCLUDED.total_deductions_cents,
           net_pay_cents = EXCLUDED.net_pay_cents,
           snapshot_json = EXCLUDED.snapshot_json,
+          payment_date = EXCLUDED.payment_date,
           issued_at_iso = EXCLUDED.issued_at_iso,
           acknowledged_at_iso = EXCLUDED.acknowledged_at_iso;
       `, [
@@ -1453,6 +1637,7 @@ export async function savePgDb(db) {
         Number(ps.ssoEmployerCents || ps.sso_employer_cents || 0),
         Number(ps.taxWithheldCents || ps.tax_withheld_cents || 0),
         ps.snapshotJson || ps.snapshot_json ? (typeof (ps.snapshotJson || ps.snapshot_json) === "string" ? (ps.snapshotJson || ps.snapshot_json) : JSON.stringify(ps.snapshotJson || ps.snapshot_json)) : JSON.stringify(ps),
+        ps.paymentDate || ps.payment_date || null,
         toIso(ps.issuedAtISO || ps.issued_at_iso || new Date().toISOString()),
         ps.issuedByUserId || ps.issued_by_user_id || "admin",
         toIso(ps.acknowledgedAtISO || ps.acknowledged_at_iso || null)

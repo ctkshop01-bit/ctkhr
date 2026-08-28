@@ -274,12 +274,14 @@ export default function PayslipDocument({
               </span>
             </div>
             <div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 print:text-gray-600 block">{isEn ? "Social Security No." : isTh ? "เลขประกันสังคม" : "社保卡号"}</span>
-              <span className="text-slate-700 dark:text-slate-300 print:text-black tabular-nums">{payslip.employeeSnapshot.socialSecurityNumberMasked || "—"}</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 print:text-gray-600 block">{isEn ? "Payment Date" : isTh ? "วันที่จ่ายเงิน" : "发薪日期"}</span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200 print:text-black tabular-nums">
+                {payslip.paymentDate || (payslip.issuedAtISO ? payslip.issuedAtISO.split("T")[0] : payslip.createdAtISO.split("T")[0])}
+              </span>
             </div>
             <div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 print:text-gray-600 block">{isEn ? "Tax ID" : isTh ? "เลขประจำตัวผู้เสียภาษี" : "个人税号"}</span>
-              <span className="text-slate-700 dark:text-slate-300 print:text-black tabular-nums">{payslip.employeeSnapshot.taxIdMasked || "—"}</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 print:text-gray-600 block">{isEn ? "Social Security / Tax ID" : isTh ? "เลขประกันสังคม / ภาษี" : "社保 / 税号"}</span>
+              <span className="text-slate-700 dark:text-slate-300 print:text-black tabular-nums">{payslip.employeeSnapshot.socialSecurityNumberMasked || payslip.employeeSnapshot.taxIdMasked || "—"}</span>
             </div>
             <div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 print:text-gray-600 block">{isEn ? "Status" : isTh ? "สถานะ" : "状态"}</span>

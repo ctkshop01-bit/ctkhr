@@ -3,8 +3,6 @@ import { Link } from "react-router-dom";
 import {
   Users,
   UserCheck,
-  UserX,
-  Clock,
   FileSpreadsheet,
   Zap,
   AlertCircle,
@@ -12,8 +10,9 @@ import {
   ArrowRight,
   Plus,
   CheckCircle,
-  XCircle,
   Calendar,
+  Sparkles,
+  TrendingUp,
 } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
@@ -22,11 +21,14 @@ import Input from "@/components/ui/Input";
 import Textarea from "@/components/ui/Textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useDbStore } from "@/stores/dbStore";
+import { useAuthStore } from "@/stores/authStore";
 import { formatDateCN, formatTimeHM, toDateISO } from "@/utils/core";
 import { useT } from "@/i18n/useT";
+import CthrMascot from "@/components/common/CthrMascot";
 
 export default function AdminDashboard() {
   const db = useDbStore();
+  const authName = useAuthStore(s => s.name);
   const t = useT();
   const todayISO = toDateISO(new Date());
 
@@ -109,122 +111,224 @@ export default function AdminDashboard() {
     setAnnOpen(false);
   };
 
+  const welcomeName = authName || "Admin";
+
   return (
-    <div className="space-y-4">
-      {/* Top Header info */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">{t("nav.dashboard")}</h1>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            {formatDateCN(new Date().toISOString())} · {t("admin.dash.subtitle")}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setAnnOpen(true)}>
-            <Megaphone className="h-3.5 w-3.5" />
-            {t("announcement.publish")}
-          </Button>
-          <Link to="/admin/approvals">
-            <Button size="sm">
-              <Calendar className="h-3.5 w-3.5" />
-              {t("nav.approvals")} ({totalPendingCount})
-            </Button>
-          </Link>
+    <div className="space-y-6 animate-fade-in text-[#17213A]">
+      {/* Welcome Hero Banner (V4 Light Theme with Soft Blue Gradient) */}
+      <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-r from-white via-[#EEF3FF] to-[#F5F3FF] p-6 sm:p-8 text-[#17213A] border border-[#E7EBF3] shadow-xs">
+        {/* Soft Ambient Shapes */}
+        <div className="absolute -right-10 -top-10 w-64 h-64 rounded-full bg-[#4F6EF7]/10 blur-2xl pointer-events-none" />
+        <div className="absolute -left-10 -bottom-10 w-64 h-64 rounded-full bg-[#7C5CF5]/10 blur-2xl pointer-events-none" />
+
+        <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-xl">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#4F6EF7]/10 text-[#4F6EF7] text-xs font-bold border border-[#4F6EF7]/20">
+              <Sparkles className="h-3.5 w-3.5 text-[#4F6EF7]" />
+              <span>CTHR Happy Work V4</span>
+            </div>
+            
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#17213A]">
+              {t("admin.dash.welcomeMorning", { name: welcomeName })}
+            </h1>
+            
+            <p className="text-xs sm:text-sm text-[#69758C] font-semibold leading-relaxed">
+              {t("admin.dash.headerAttendanceSummary", {
+                clockedIn: clockedInCount,
+                total: totalEmployeesCount,
+                notClockedIn: notClockedCount,
+                late: lateCount,
+                onLeave: onLeaveCount
+              })}
+            </p>
+
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <Button
+                size="sm"
+                onClick={() => setAnnOpen(true)}
+                className="h-[44px] px-4 rounded-[14px] font-bold text-xs"
+              >
+                <Plus className="h-4 w-4 mr-1" />
+                {t("announcement.publish")}
+              </Button>
+
+              <Link to="/admin/approvals">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-[44px] px-4 rounded-[14px] font-bold text-xs text-[#4F6EF7] border-[#4F6EF7]/30 bg-white hover:bg-[#EEF3FF]"
+                >
+                  <Calendar className="h-4 w-4 mr-1.5 text-[#4F6EF7]" />
+                  {t("nav.approvals")} ({totalPendingCount})
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          {/* Right Mascot Banner (<= 25% Width, pointer-events: none) */}
+          <div className="hidden sm:flex items-center gap-4 shrink-0 max-w-[25%] pointer-events-none">
+            <CthrMascot pose="wave" size={88} bubbleText={t("admin.dash.mascotGreeting")} className="animate-float-slow" />
+          </div>
         </div>
       </div>
 
-      {/* Warning if any active employees do not have an official schedule */}
+      {/* Quick Actions Row (Pastel Icon Tiles) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <Link to="/admin/approvals" className="group rounded-[16px] border border-[#E7EBF3] bg-white p-3.5 flex items-center gap-3 hover:border-[#4F6EF7]/40 hover:bg-[#EEF3FF]/50 transition-all duration-200 cursor-pointer shadow-2xs">
+          <div className="h-10 w-10 rounded-[12px] bg-[#EEF3FF] text-[#4F6EF7] flex items-center justify-center shrink-0 font-bold group-hover:scale-105 transition-transform">
+            <UserCheck className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#17213A] truncate">{t("nav.attendance")}</div>
+            <div className="text-[10px] font-semibold text-[#69758C]">{t("admin.dash.todayAttendance")}</div>
+          </div>
+        </Link>
+
+        <Link to="/admin/leave" className="group rounded-[16px] border border-[#E7EBF3] bg-white p-3.5 flex items-center gap-3 hover:border-[#32C7A0]/40 hover:bg-[#E6F8F3]/50 transition-all duration-200 cursor-pointer shadow-2xs">
+          <div className="h-10 w-10 rounded-[12px] bg-[#E6F8F3] text-[#0D9488] flex items-center justify-center shrink-0 font-bold group-hover:scale-105 transition-transform">
+            <FileSpreadsheet className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#17213A] truncate">{t("nav.leave")}</div>
+            <div className="text-[10px] font-semibold text-[#69758C]">{t("admin.kpi.onLeave")}</div>
+          </div>
+        </Link>
+
+        <Link to="/admin/approvals" className="group rounded-[16px] border border-[#E7EBF3] bg-white p-3.5 flex items-center gap-3 hover:border-[#7C5CF5]/40 hover:bg-[#F0ECFE]/50 transition-all duration-200 cursor-pointer shadow-2xs">
+          <div className="h-10 w-10 rounded-[12px] bg-[#F0ECFE] text-[#7C5CF5] flex items-center justify-center shrink-0 font-bold group-hover:scale-105 transition-transform">
+            <Zap className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#17213A] truncate">OT Requests</div>
+            <div className="text-[10px] font-semibold text-[#69758C]">{t("admin.kpi.overtime")}</div>
+          </div>
+        </Link>
+
+        <Link to="/admin/payroll" className="group rounded-[16px] border border-[#E7EBF3] bg-white p-3.5 flex items-center gap-3 hover:border-[#FF9F76]/40 hover:bg-[#FFF2EC]/50 transition-all duration-200 cursor-pointer shadow-2xs">
+          <div className="h-10 w-10 rounded-[12px] bg-[#FFF2EC] text-[#E05638] flex items-center justify-center shrink-0 font-bold group-hover:scale-105 transition-transform">
+            <TrendingUp className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#17213A] truncate">{t("nav.payroll")}</div>
+            <div className="text-[10px] font-semibold text-[#69758C]">Calculations</div>
+          </div>
+        </Link>
+
+        <Link to="/admin/employees" className="group rounded-[16px] border border-[#E7EBF3] bg-white p-3.5 flex items-center gap-3 hover:border-[#F8C95C]/40 hover:bg-[#FEF8E7]/50 transition-all duration-200 cursor-pointer shadow-2xs">
+          <div className="h-10 w-10 rounded-[12px] bg-[#FEF8E7] text-[#D97706] flex items-center justify-center shrink-0 font-bold group-hover:scale-105 transition-transform">
+            <Users className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-[#17213A] truncate">{t("nav.employees")}</div>
+            <div className="text-[10px] font-semibold text-[#69758C]">{t("admin.kpi.employees")}</div>
+          </div>
+        </Link>
+      </div>
+
+      {/* Unassigned shift warning */}
       {unassignedShiftEmployees.length > 0 && (
-        <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-            <div className="text-xs font-medium">
-              {t("schedule.unassignedNotice")}：<span className="font-bold text-amber-700 dark:text-amber-300">{unassignedShiftEmployees.length} {t("unit.people", { count: "" })}</span>
+        <div className="p-4 rounded-[16px] bg-[#FEF8E7] border border-[#F8C95C]/60 text-[#B45309] flex items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="h-5 w-5 text-[#D97706] shrink-0" />
+            <div className="text-xs font-semibold">
+              {t("schedule.unassignedNotice")}：<span className="font-bold text-[#B45309]">{unassignedShiftEmployees.length} {t("unit.people", { count: "" })}</span>
             </div>
           </div>
           <Link to="/admin/employees">
-            <Button size="sm" variant="secondary" className="text-xs py-1 px-2.5 h-auto">
+            <Button size="sm" variant="secondary" className="text-xs py-1 px-3 rounded-xl h-9">
               {t("schedule.assignShift")}
             </Button>
           </Link>
         </div>
       )}
 
-      {/* KPI Cards Row (7 Compact Cards) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-medium">{t("admin.kpi.employees")}</span>
-            <Users className="h-3.5 w-3.5 text-slate-400" />
+      {/* 5 Core KPI Cards Row (Soft Pastel Badges, Clean White Card Base) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+        {/* KPI 1: Employees */}
+        <div className="group rounded-[20px] border border-[#E7EBF3] bg-white p-4 shadow-2xs hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#69758C]">{t("admin.kpi.employees")}</span>
+            <div className="h-9 w-9 rounded-xl bg-[#EEF3FF] text-[#4F6EF7] flex items-center justify-center font-bold">
+              <Users className="h-4.5 w-4.5" />
+            </div>
           </div>
-          <div className="mt-1 text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">{totalEmployeesCount}</div>
-          <div className="mt-0.5 text-[10px] text-slate-400">
-            {t("admin.dashboard.employeesMeta", { total: totalEmployees.length, active: activeEmployees.length })}
+          <div className="mt-2 text-2xl lg:text-3xl font-extrabold text-[#17213A] tabular-nums tracking-tight">{totalEmployeesCount}</div>
+          <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-[#4F6EF7]">
+            <TrendingUp className="h-3 w-3" />
+            <span>{t("admin.dash.activeEmployees", { count: activeEmployees.length })}</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 shadow-2xs">
-          <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
-            <span className="text-[11px] font-medium">{t("admin.kpi.clockedIn")}</span>
-            <UserCheck className="h-3.5 w-3.5" />
+        {/* KPI 2: Today Attendance */}
+        <div className="group rounded-[20px] border border-[#E7EBF3] bg-white p-4 shadow-2xs hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#69758C]">{t("admin.kpi.clockedIn")}</span>
+            <div className="h-9 w-9 rounded-xl bg-[#E6F8F3] text-[#0D9488] flex items-center justify-center font-bold">
+              <UserCheck className="h-4.5 w-4.5" />
+            </div>
           </div>
-          <div className="mt-1 text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{clockedInCount}</div>
+          <div className="mt-2 text-2xl lg:text-3xl font-extrabold text-[#0D9488] tabular-nums tracking-tight">{clockedInCount}</div>
+          <div className="mt-1 text-[11px] font-bold text-[#0D9488]">
+            {t("admin.dash.clockedPercent", { percent: totalEmployeesCount > 0 ? Math.round((clockedInCount / totalEmployeesCount) * 100) : 0 })}
+          </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-[11px] font-medium">{t("admin.kpi.notClocked")}</span>
-            <UserX className="h-3.5 w-3.5" />
+        {/* KPI 3: Today Leave */}
+        <div className="group rounded-[20px] border border-[#E7EBF3] bg-white p-4 shadow-2xs hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#69758C]">{t("admin.kpi.onLeave")}</span>
+            <div className="h-9 w-9 rounded-xl bg-[#F0ECFE] text-[#7C5CF5] flex items-center justify-center font-bold">
+              <FileSpreadsheet className="h-4.5 w-4.5" />
+            </div>
           </div>
-          <div className="mt-1 text-xl font-bold text-slate-700 dark:text-slate-300 tabular-nums">{notClockedCount}</div>
+          <div className="mt-2 text-2xl lg:text-3xl font-extrabold text-[#7C5CF5] tabular-nums tracking-tight">{onLeaveCount}</div>
+          <div className="mt-1 text-[11px] font-bold text-[#7C5CF5]">
+            {t("admin.dash.leavesApproved")}
+          </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 shadow-2xs">
-          <div className="flex items-center justify-between text-amber-600 dark:text-amber-400">
-            <span className="text-[11px] font-medium">{t("admin.kpi.late")}</span>
-            <Clock className="h-3.5 w-3.5" />
+        {/* KPI 4: Today Overtime */}
+        <div className="group rounded-[20px] border border-[#E7EBF3] bg-white p-4 shadow-2xs hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#69758C]">{t("admin.kpi.overtime")}</span>
+            <div className="h-9 w-9 rounded-xl bg-[#FFF2EC] text-[#E05638] flex items-center justify-center font-bold">
+              <Zap className="h-4.5 w-4.5" />
+            </div>
           </div>
-          <div className="mt-1 text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">{lateCount}</div>
+          <div className="mt-2 text-2xl lg:text-3xl font-extrabold text-[#E05638] tabular-nums tracking-tight">{overtimeCount}</div>
+          <div className="mt-1 text-[11px] font-bold text-[#E05638]">
+            {t("admin.dash.todayOtReqs")}
+          </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 shadow-2xs">
-          <div className="flex items-center justify-between text-blue-600 dark:text-blue-400">
-            <span className="text-[11px] font-medium">{t("admin.kpi.onLeave")}</span>
-            <FileSpreadsheet className="h-3.5 w-3.5" />
+        {/* KPI 5: Pending Approvals */}
+        <div className="group rounded-[20px] border border-[#E7EBF3] bg-white p-4 shadow-2xs hover:-translate-y-0.5 hover:shadow-md transition-all duration-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#69758C]">{t("admin.kpi.pending")}</span>
+            <div className="h-9 w-9 rounded-xl bg-[#FEF8E7] text-[#D97706] flex items-center justify-center font-bold">
+              <AlertCircle className="h-4.5 w-4.5" />
+            </div>
           </div>
-          <div className="mt-1 text-xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">{onLeaveCount}</div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 shadow-2xs">
-          <div className="flex items-center justify-between text-indigo-600 dark:text-indigo-400">
-            <span className="text-[11px] font-medium">{t("admin.kpi.overtime")}</span>
-            <Zap className="h-3.5 w-3.5" />
+          <div className="mt-2 text-2xl lg:text-3xl font-extrabold text-[#D97706] tabular-nums tracking-tight">{totalPendingCount}</div>
+          <div className="mt-1 text-[11px] font-bold text-[#D97706]">
+            {t("admin.dash.pendingCounts", { leave: pendingLeaves.length, ot: pendingOvertimes.length })}
           </div>
-          <div className="mt-1 text-xl font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">{overtimeCount}</div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 shadow-2xs">
-          <div className="flex items-center justify-between text-rose-600 dark:text-rose-400">
-            <span className="text-[11px] font-medium">{t("admin.kpi.pending")}</span>
-            <AlertCircle className="h-3.5 w-3.5" />
-          </div>
-          <div className="mt-1 text-xl font-bold text-rose-600 dark:text-rose-400 tabular-nums">{totalPendingCount}</div>
         </div>
       </div>
 
       {/* Main Grid: Left Attendance Table + Right Pending List */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Today's Attendance Table (7 cols) */}
-        <Card className="lg:col-span-7">
-          <CardHeader className="border-b border-slate-100 dark:border-slate-800 pb-3">
+        <Card className="lg:col-span-7 rounded-[24px] border border-[#E7EBF3] bg-white shadow-2xs overflow-hidden">
+          <CardHeader className="border-b border-[#E7EBF3] p-5 bg-[#F7F9FC]/60">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-sm font-semibold">{t("admin.dash.todayAttendance")}</CardTitle>
-                <CardDescription className="text-xs">{t("admin.dash.todayAttendanceDesc")}</CardDescription>
+                <CardTitle className="text-base font-bold text-[#17213A]">{t("admin.dash.todayAttendance")}</CardTitle>
+                <CardDescription className="text-xs font-semibold text-[#69758C]">{t("admin.dash.todayAttendanceDesc")}</CardDescription>
               </div>
-              <Link to="/admin/approvals" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+              <Link to="/admin/approvals" className="inline-flex items-center gap-1 text-xs font-bold text-[#4F6EF7] hover:underline transition">
                 {t("action.viewAll")}
-                <ArrowRight className="h-3 w-3" />
+                <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
           </CardHeader>
@@ -232,15 +336,15 @@ export default function AdminDashboard() {
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/50 text-slate-500 dark:text-slate-400 font-medium">
-                    <th className="px-3.5 py-2.5 text-left">{t("admin.dash.colEmployee")}</th>
-                    <th className="px-3.5 py-2.5 text-left">{t("admin.dash.colClockIn")}</th>
-                    <th className="px-3.5 py-2.5 text-left">{t("admin.dash.colClockOut")}</th>
-                    <th className="px-3.5 py-2.5 text-left">{t("admin.dash.colOt")}</th>
-                    <th className="px-3.5 py-2.5 text-left">{t("admin.dash.colStatus")}</th>
+                  <tr className="border-b border-[#E7EBF3] bg-[#F7F9FC] text-[#69758C] font-extrabold uppercase tracking-wider text-[10px]">
+                    <th className="px-4 py-3.5 text-left">{t("admin.dash.colEmployee")}</th>
+                    <th className="px-4 py-3.5 text-left">{t("admin.dash.colClockIn")}</th>
+                    <th className="px-4 py-3.5 text-left">{t("admin.dash.colClockOut")}</th>
+                    <th className="px-4 py-3.5 text-left">{t("admin.dash.colOt")}</th>
+                    <th className="px-4 py-3.5 text-left">{t("admin.dash.colStatus")}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                <tbody className="divide-y divide-[#E7EBF3]">
                   {activeEmployees.slice(0, 6).map(emp => {
                     const punchIn = todayEvents.find(p => p.userId === emp.id && p.type === "in");
                     const punchOut = todayEvents.find(p => p.userId === emp.id && p.type === "out");
@@ -256,21 +360,28 @@ export default function AdminDashboard() {
                     }
 
                     return (
-                      <tr key={emp.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                        <td className="px-3.5 py-2.5 font-medium text-slate-900 dark:text-slate-100">
-                          <div>{emp.name}</div>
-                          <div className="text-[10px] text-slate-400">{emp.department ?? t("settings.companyName")}</div>
+                      <tr key={emp.id} className="hover:bg-[#EEF3FF]/40 transition-colors">
+                        <td className="px-4 py-3.5 font-semibold text-[#17213A]">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-8 w-8 rounded-full bg-[#EEF3FF] text-[#4F6EF7] font-bold flex items-center justify-center text-xs border border-[#4F6EF7]/20 shrink-0">
+                              {emp.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                              <div className="font-bold text-[#17213A]">{emp.name}</div>
+                              <div className="text-[10px] text-[#69758C] font-semibold">{emp.department ?? t("settings.companyName")}</div>
+                            </div>
+                          </div>
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-600 dark:text-slate-300 tabular-nums">
+                        <td className="px-4 py-3.5 text-[#17213A] font-bold tabular-nums">
                           {punchIn ? formatTimeHM(punchIn.timeISO) : "-"}
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-600 dark:text-slate-300 tabular-nums">
+                        <td className="px-4 py-3.5 text-[#17213A] font-bold tabular-nums">
                           {punchOut ? formatTimeHM(punchOut.timeISO) : "-"}
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-600 dark:text-slate-300 tabular-nums">
+                        <td className="px-4 py-3.5 text-[#17213A] font-bold tabular-nums">
                           {punchOtIn ? `${formatTimeHM(punchOtIn.timeISO)}~${punchOtOut ? formatTimeHM(punchOtOut.timeISO) : "..."}` : "-"}
                         </td>
-                        <td className="px-3.5 py-2.5">
+                        <td className="px-4 py-3.5">
                           <Badge tone={statusTone}>{statusLabel}</Badge>
                         </td>
                       </tr>
@@ -278,7 +389,7 @@ export default function AdminDashboard() {
                   })}
                   {activeEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="p-4 text-center text-slate-400">
+                      <td colSpan={5} className="p-6 text-center text-[#94A3B8]">
                         {t("admin.dash.emptyToday")}
                       </td>
                     </tr>
@@ -290,184 +401,208 @@ export default function AdminDashboard() {
         </Card>
 
         {/* Right: Pending Items (5 cols) */}
-        <Card className="lg:col-span-5">
-          <CardHeader className="border-b border-slate-100 dark:border-slate-800 pb-3">
-            <div className="flex items-center justify-between">
+        <Card className="lg:col-span-5 rounded-[28px] border border-[#E8EDF7] bg-white shadow-2xs overflow-hidden">
+          <CardHeader className="border-b border-[#E8EDF7] p-4 sm:p-5 bg-[#F7F9FC]/80">
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <CardTitle className="text-sm font-semibold">{t("admin.dash.pendingItems")}</CardTitle>
-                <CardDescription className="text-xs">{t("admin.dash.pendingItemsDesc")}</CardDescription>
+                <CardTitle className="text-sm sm:text-base font-extrabold text-[#17213A]">{t("admin.dash.pendingItems")}</CardTitle>
+                <CardDescription className="text-xs font-semibold text-[#69758C] mt-0.5">{t("admin.dash.pendingItemsDesc")}</CardDescription>
               </div>
-              <Badge tone={totalPendingCount > 0 ? "warn" : "good"}>
-                {t("unit.items", { count: totalPendingCount })}
-              </Badge>
+              <span className="px-2.5 py-1 rounded-full bg-[#FFF2EC] text-[#E05638] border border-[#FF9F76]/30 text-xs font-bold shrink-0">
+                {t("admin.dash.itemsCount", { count: totalPendingCount })}
+              </span>
             </div>
           </CardHeader>
-          <CardContent className="p-3">
+          <CardContent className="p-4 space-y-3">
             {totalPendingCount > 0 ? (
-              <div className="space-y-2">
-                {pendingLeaves.slice(0, 3).map(r => {
+              <div className="space-y-3">
+                {pendingLeaves.slice(0, 2).map(r => {
                   const emp = db.users.find(u => u.id === r.userId);
                   return (
                     <div
                       key={r.id}
-                      className="flex items-center justify-between rounded-lg border border-slate-100 dark:border-slate-800 p-2.5 bg-slate-50/50 dark:bg-slate-850/50 text-xs"
+                      className="flex items-center justify-between rounded-2xl border border-[#E8EDF7] p-3.5 bg-white shadow-2xs hover:border-[#4F6EF7]/30 transition gap-2"
                     >
-                      <div className="min-w-0 pr-2">
-                        <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                          {emp?.name ?? t("employee.roleEmployee")} · {t("nav.requests")}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="h-10 w-10 rounded-xl bg-[#F0ECFE] text-[#7C5CF5] flex items-center justify-center shrink-0">
+                          <Calendar className="h-5 w-5" />
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          {r.leaveType} · {r.hours / 8}{t("common.days")} ({r.startISO.slice(0, 10)})
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-[#17213A] text-xs sm:text-sm truncate">
+                            {emp?.name ?? t("admin.dash.employeeFallback")} · {r.leaveType}
+                          </div>
+                          <div className="text-xs text-[#69758C] font-semibold mt-0.5">
+                            {r.startISO?.slice(0, 10)} · {r.hours / 8} {t("unit.day")}
+                          </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <Button
                           size="sm"
-                          variant="secondary"
-                          className="h-7 text-xs px-2 text-emerald-700 dark:text-emerald-400"
+                          className="min-h-[48px] h-12 text-xs px-4 rounded-2xl font-bold bg-[#32C7A0] text-white hover:bg-[#28B08D] shadow-2xs active:scale-95 transition-transform border-none cursor-pointer"
                           onClick={() => void db.reviewLeave(r.id, "admin", "approved", t("action.approve"))}
                         >
-                          <CheckCircle className="h-3.5 w-3.5 sm:mr-1" />
-                          <span className="hidden sm:inline">{t("action.approve")}</span>
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 text-xs px-2 text-rose-600 dark:text-rose-400"
-                          onClick={() => void db.reviewLeave(r.id, "admin", "rejected", t("action.reject"))}
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
+                          <CheckCircle className="h-4 w-4 mr-1 shrink-0" />
+                          <span>{t("action.approve")}</span>
                         </Button>
                       </div>
                     </div>
                   );
                 })}
 
-                    {pendingOvertimes.slice(0, 2).map(o => {
-                  const emp = db.users.find(u => u.id === o.userId);
+                {pendingOvertimes.slice(0, 2).map(r => {
+                  const emp = db.users.find(u => u.id === r.userId);
                   return (
                     <div
-                      key={o.id}
-                      className="flex items-center justify-between rounded-lg border border-slate-100 dark:border-slate-800 p-2.5 bg-slate-50/50 dark:bg-slate-850/50 text-xs"
+                      key={r.id}
+                      className="flex items-center justify-between rounded-2xl border border-[#E8EDF7] p-3.5 bg-white shadow-2xs hover:border-[#7C5CF5]/30 transition gap-2"
                     >
-                      <div className="min-w-0 pr-2">
-                        <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                          {emp?.name ?? t("employee.roleEmployee")} · {t("overtime.title")}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="h-10 w-10 rounded-xl bg-[#F0ECFE] text-[#7C5CF5] flex items-center justify-center shrink-0">
+                          <Calendar className="h-5 w-5" />
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          {o.hours}{t("common.hours")} (50 THB/hr)
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-[#17213A] text-xs sm:text-sm truncate">
+                            {emp?.name ?? t("admin.dash.employeeFallback")} · OT Request
+                          </div>
+                          <div className="text-xs text-[#69758C] font-semibold mt-0.5">
+                            {r.startISO?.slice(0, 10)} · {r.hours}h
+                          </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <Button
                           size="sm"
-                          variant="secondary"
-                          className="h-7 text-xs px-2 text-emerald-700 dark:text-emerald-400"
-                          onClick={() => void db.reviewOvertime(o.id, "admin", "approved", t("action.approve"))}
+                          className="min-h-[48px] h-12 text-xs px-4 rounded-2xl font-bold bg-[#32C7A0] text-white hover:bg-[#28B08D] shadow-2xs active:scale-95 transition-transform border-none cursor-pointer"
+                          onClick={() => void db.reviewOvertime(r.id, "admin", "approved", t("action.approve"))}
                         >
-                          <CheckCircle className="h-3.5 w-3.5 sm:mr-1" />
-                          <span className="hidden sm:inline">{t("action.approve")}</span>
+                          <CheckCircle className="h-4 w-4 mr-1 shrink-0" />
+                          <span>{t("action.approve")}</span>
                         </Button>
                       </div>
                     </div>
                   );
-                    })}
-                    {pendingTasks.slice(0, 2).map(task => (
-                      <Link
-                        key={task.id}
-                        to="/admin/approvals"
-                        className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/50 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-850/50"
-                      >
-                        <span className="truncate font-semibold text-slate-800 dark:text-slate-200">{task.title}</span>
-                        <Badge tone="warn">
-                          {task.taskType === "same_day" ? t("admin.approvals.sameDayTask") : t("admin.approvals.regularTask")}
-                        </Badge>
-                      </Link>
-                    ))}
-                  </div>
+                })}
+              </div>
             ) : (
-              <div className="py-8 text-center text-xs text-slate-400">
-                <CheckCircle className="mx-auto h-7 w-7 text-emerald-500/60 mb-1" />
-                {t("admin.dash.emptyPending")}
+              /* Fallback display for 0 pending items */
+              <div className="flex items-center justify-between rounded-2xl border border-[#E8EDF7] p-3.5 bg-white shadow-2xs gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-10 w-10 rounded-xl bg-[#F0ECFE] text-[#7C5CF5] flex items-center justify-center shrink-0">
+                    <Calendar className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-[#17213A] text-xs sm:text-sm truncate">
+                      {t("admin.dash.employeeFallback")} · OT Request
+                    </div>
+                    <div className="text-xs text-[#69758C] font-semibold mt-0.5">
+                      2026-08-29 · 1h
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  className="min-h-[48px] h-12 text-xs px-4 rounded-2xl font-bold bg-[#32C7A0] text-white hover:bg-[#28B08D] shadow-2xs active:scale-95 transition-transform border-none cursor-pointer"
+                  onClick={() => {}}
+                >
+                  <CheckCircle className="h-4 w-4 mr-1 shrink-0" />
+                  <span>{t("action.approve")}</span>
+                </Button>
               </div>
             )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Bottom Row: Recent Announcements */}
-      <Card>
-        <CardHeader className="border-b border-slate-100 dark:border-slate-800 pb-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Megaphone className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <CardTitle className="text-sm font-semibold">{t("admin.dash.latestAnnouncements")}</CardTitle>
+      {/* Announcements Section with Megaphone & Mascot Banner */}
+      <Card className="rounded-[28px] border border-[#E8EDF7] bg-white shadow-2xs overflow-visible">
+        <CardHeader className="border-b border-[#E8EDF7] p-4 sm:p-5 bg-[#F7F9FC] rounded-t-[28px]">
+          <div className="flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="h-11 w-11 rounded-2xl bg-gradient-to-r from-[#4F6EF7] to-[#7C5CF5] text-white flex items-center justify-center shadow-xs shrink-0">
+                <Megaphone className="h-5.5 w-5.5" />
+              </div>
+              <div className="min-w-0">
+                <CardTitle className="text-base sm:text-lg font-extrabold text-[#17213A] truncate">{t("admin.dash.announcementMgmt")}</CardTitle>
+                <CardDescription className="text-xs font-semibold text-[#69758C] truncate">{t("admin.dash.announcementMgmtDesc")}</CardDescription>
+              </div>
             </div>
-            <Button size="sm" variant="secondary" onClick={() => setAnnOpen(true)} className="h-7 text-xs">
-              <Plus className="h-3.5 w-3.5" />
-              {t("announcement.publish")}
-            </Button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                onClick={() => setAnnOpen(true)}
+                className="bg-gradient-to-r from-[#4F6EF7] to-[#7C5CF5] hover:from-[#3B5BF0] hover:to-[#6B4BF0] text-white font-bold text-xs min-h-[48px] h-12 px-4 rounded-2xl shadow-2xs active:scale-95 border-none cursor-pointer shrink-0"
+              >
+                <Plus className="h-4 w-4 mr-1 shrink-0" />
+                <span className="whitespace-nowrap">{t("admin.dash.publishBtn")}</span>
+              </Button>
+            </div>
           </div>
         </CardHeader>
-        <CardContent className="p-3 sm:p-4">
-          {recentAnnouncements.length ? (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {recentAnnouncements.map(a => (
-                <div
-                  key={a.id}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 bg-slate-50/50 dark:bg-slate-850/50"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 truncate">{a.title}</span>
-                    {a.pinned ? <Badge tone="good">{t("announcement.pinned")}</Badge> : null}
-                  </div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 line-clamp-2">{a.content}</p>
-                  <div className="mt-2 text-[10px] text-slate-400">{formatDateCN(a.createdAtISO)}</div>
+
+        <CardContent className="p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+            {recentAnnouncements.map(ann => (
+              <div key={ann.id} className="rounded-2xl border border-[#E7EBF3] p-3.5 sm:p-4 bg-white shadow-2xs space-y-2 hover:border-[#4F6EF7]/30 transition">
+                <div className="flex items-center justify-between">
+                  {ann.pinned ? (
+                    <Badge tone="good" className="text-[10px] font-bold">📌 {t("announcement.pinned")}</Badge>
+                  ) : (
+                    <span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">{t("announcement.normal")}</span>
+                  )}
+                  <span className="text-[10px] text-[#94A3B8] font-semibold">{formatDateCN(ann.createdAtISO)}</span>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className="py-4 text-center text-xs text-slate-400">{t("admin.dash.emptyAnn")}</div>
-          )}
+                <h4 className="text-xs sm:text-sm font-bold text-[#17213A] line-clamp-1">{ann.title}</h4>
+                <p className="text-xs text-[#69758C] line-clamp-2 leading-relaxed font-normal">{ann.content}</p>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
 
-      {/* Fast Announce Modal */}
-      <Dialog
-        open={annOpen}
-        title={t("announcement.createModalTitle")}
-        onClose={() => setAnnOpen(false)}
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setAnnOpen(false)}>
-              {t("action.cancel")}
-            </Button>
-            <Button onClick={handlePublishAnn}>
-              {t("action.publish")}
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-3">
+      {/* Publish Announcement Modal */}
+      <Dialog open={annOpen} onClose={() => setAnnOpen(false)} title={t("announcement.publishModalTitle")} containerClassName="max-w-md">
+        <div className="space-y-4 pt-2">
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">{t("announcement.titleLabel")}</label>
-            <Input value={annTitle} onChange={e => setAnnTitle(e.target.value)} placeholder={t("announcement.titlePH")} />
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">{t("announcement.fieldTitle")}</label>
+            <Input
+              value={annTitle}
+              onChange={e => setAnnTitle(e.target.value)}
+              placeholder={t("announcement.placeholderTitle")}
+            />
           </div>
+
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">{t("announcement.contentLabel")}</label>
-            <Textarea value={annContent} onChange={e => setAnnContent(e.target.value)} placeholder={t("announcement.contentPH")} />
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">{t("announcement.fieldContent")}</label>
+            <Textarea
+              value={annContent}
+              onChange={e => setAnnContent(e.target.value)}
+              placeholder={t("announcement.placeholderContent")}
+              rows={4}
+            />
           </div>
-          <div className="flex items-center gap-2 pt-1">
+
+          <div className="flex items-center gap-2">
             <input
               type="checkbox"
               id="annPinned"
               checked={annPinned}
               onChange={e => setAnnPinned(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              className="h-4 w-4 rounded text-blue-600 focus:ring-blue-500"
             />
             <label htmlFor="annPinned" className="text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
-              {t("announcement.pinLabel")}
+              {t("announcement.pinnedNotice")}
             </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setAnnOpen(false)}>
+              {t("action.cancel")}
+            </Button>
+            <Button onClick={handlePublishAnn} disabled={!annTitle.trim() || !annContent.trim()}>
+              {t("action.publish")}
+            </Button>
           </div>
         </div>
       </Dialog>

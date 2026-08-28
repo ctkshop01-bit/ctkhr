@@ -3,25 +3,30 @@
 @tailwind utilities;
 
 :root {
-  --bg: 248 250 252;
+  --bg: 247 249 252; /* #F7F9FC */
   --panel: 255 255 255;
-  --text: 15 23 42;
-  --muted: 100 116 139;
-  --stroke: 226 232 240;
-  --primary: 30 58 138;
-  --accent: 14 116 144;
+  --text: 23 33 58; /* #17213A */
+  --muted: 105 117 140; /* #69758C */
+  --stroke: 231 235 243; /* #E7EBF3 */
+  --primary: 79 110 247; /* #4F6EF7 */
+  --secondary: 124 92 245; /* #7C5CF5 */
+  --mint: 50 199 160; /* #32C7A0 */
+  --peach: 255 159 118; /* #FF9F76 */
+  --yellow: 248 201 92; /* #F8C95C */
+  --pink: 242 118 139; /* #F2768B */
+  --accent: 79 110 247;
   --surface: 255 255 255;
-  --surface-subtle: 248 250 252;
-  --brand: 29 78 216;
-  --brand-strong: 30 64 175;
-  --success: 5 150 105;
-  --warning: 217 119 6;
-  --danger: 225 29 72;
-  --radius-control: 0.625rem;
-  --radius-surface: 0.875rem;
-  --shadow-surface: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px rgb(15 23 42 / 0.05);
+  --surface-subtle: 247 249 252;
+  --brand: 79 110 247;
+  --brand-strong: 124 92 245;
+  --success: 50 199 160;
+  --warning: 248 201 92;
+  --danger: 242 118 139;
+  --radius-control: 0.875rem; /* 14px */
+  --radius-surface: 1.25rem; /* 20px */
+  --shadow-surface: 0 4px 20px rgba(23, 33, 58, 0.04), 0 1px 3px rgba(23, 33, 58, 0.02);
 
-  font-family: "Noto Sans Thai", "Noto Sans SC", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Noto Sans Thai", "Noto Sans SC", "Inter", "PingFang SC", "Hiragino Sans GB", system-ui, -apple-system, sans-serif;
   line-height: 1.55;
   font-weight: 400;
 
@@ -255,6 +260,55 @@ body {
   .cthr-control {
     min-height: 2.75rem;
     border-radius: var(--radius-control);
+  }
+}
+
+/* ============================================================
+   MICRO-ANIMATIONS & MOTION SYSTEM (CTHR V2.1)
+   ============================================================ */
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes bounceSlow {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-slide-up {
+  animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-bounce-slow {
+  animation: bounceSlow 5s ease-in-out infinite;
+}
+
+.animate-float-slow {
+  animation: floatSlow 5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

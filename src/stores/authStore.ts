@@ -78,7 +78,7 @@ export const useAuthStore = create<AuthState>()(
           setSharedMemoryToken(result.token);
           set({ token: result.token, userId: result.user.id, role: result.user.role, name: result.user.name });
           return { ok: true };
-        } catch (error) {
+        } catch {
           return { ok: false, message: translate(lang, "auth.quickLogin.error") };
         }
       },

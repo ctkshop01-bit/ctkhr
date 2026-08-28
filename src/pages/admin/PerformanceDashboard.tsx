@@ -8,29 +8,7 @@ import { Table, Td, Th, Tr } from "@/components/ui/Table";
 import { useDbStore } from "@/stores/dbStore";
 import { useT } from "@/i18n/useT";
 import { formatTHBFromCents, toMonthISO } from "@/utils/core";
-import type { AppDb } from "@/types/domain";
-
-export function buildPerformanceDashboardRows(db: AppDb, month: string) {
-  const activeEmployeeIds = new Set(db.users.filter(user => user.role === "employee" && user.status === "active").map(user => user.id));
-  return db.performanceMonthlySummaries
-    .filter(summary => summary.month === month && activeEmployeeIds.has(summary.userId))
-    .map(summary => {
-      const user = db.users.find(item => item.id === summary.userId)!;
-      const events = db.performanceEvents.filter(item => item.userId === user.id && item.month === month && !item.isReverted);
-      const warnings = db.performanceWarnings.filter(item => item.userId === user.id && item.month === month && !item.resolved);
-      const fullAttendanceBonus = events.filter(item => item.eventType === "full_attendance_bonus").reduce((sum, item) => sum + item.scoreDelta, 0);
-      const taskCompletionBonus = events.filter(item => item.eventType === "task_all_completed").reduce((sum, item) => sum + item.scoreDelta, 0);
-      const unfinishedTaskPenalty = events.filter(item => item.category === "task" && item.scoreDelta < 0).reduce((sum, item) => sum + item.scoreDelta, 0);
-      const warningPenalty = summary.warningPenaltyScore;
-      const explained = summary.baseScore + fullAttendanceBonus + taskCompletionBonus + unfinishedTaskPenalty + warningPenalty;
-      const otherAdjustment = summary.finalScore - explained;
-      const attentionReasons = [
-        ...warnings.map(item => item.warningType),
-        ...(summary.finalScore < 80 ? ["low_score"] : []),
-      ];
-      return { user, summary, fullAttendanceBonus, taskCompletionBonus, unfinishedTaskPenalty, warningPenalty, otherAdjustment, attentionReasons };
-    });
-}
+import { buildPerformanceDashboardRows } from "./performanceDashboardUtils";
 
 export default function PerformanceDashboard() {
   const db = useDbStore();
@@ -50,7 +28,7 @@ export default function PerformanceDashboard() {
   return <div className="grid gap-5 pb-24 lg:pb-0">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight text-slate-900">{t("admin.performance.title")}</h1><p className="mt-1 text-sm text-slate-500">{t("admin.performance.subtitle")}</p></div><Link to="/admin/performance-settings"><Button variant="secondary">{t("nav.performanceSettings")}<ArrowRight className="h-4 w-4"/></Button></Link></div>
 
-    {!db.performanceSettings.enabled && <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="font-semibold text-amber-900">{t("admin.performance.engineDisabled")}</div><div className="mt-1 text-sm text-amber-700">{t("admin.performance.engineDisabledDesc")}</div></div><Link to="/admin/performance-settings"><Button variant="secondary">{t("admin.performance.openSettings")}</Button></Link></div>}
+    {db.performanceSettings?.enabled === false && <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="font-semibold text-amber-900">{t("admin.performance.engineDisabled")}</div><div className="mt-1 text-sm text-amber-700">{t("admin.performance.engineDisabledDesc")}</div></div><Link to="/admin/performance-settings"><Button variant="secondary">{t("admin.performance.openSettings")}</Button></Link></div>}
 
     <div className="grid gap-4 lg:grid-cols-3">
       {[{ icon: Gauge, label: t("admin.performance.avgScore"), value: averageScore === null ? "—" : averageScore }, { icon: TriangleAlert, label: t("admin.performance.highRiskCount"), value: hasData ? attentionCount : "—" }, { icon: Wallet, label: t("admin.performance.projectedPayout"), value: hasData ? formatTHBFromCents(estimatedPayout) : "—" }].map(item => <Card key={item.label} className={statClass}><CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-sm"><item.icon className="h-4 w-4 text-blue-600"/>{item.label}</CardTitle></CardHeader><CardContent className="pt-0"><div className="text-3xl font-semibold text-slate-900">{item.value}</div></CardContent></Card>)}

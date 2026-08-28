@@ -38,6 +38,7 @@ export default function RequireAuth({ role, allowedRoles }: RequireAuthProps) {
   useEffect(() => {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempts = 0;
 
     async function syncSharedSnapshot() {
       if (!token) {
@@ -72,14 +73,18 @@ export default function RequireAuth({ role, allowedRoles }: RequireAuthProps) {
           return;
         }
 
-        const message = err instanceof Error ? err.message : t("common.sharedDataError");
+        const message = err instanceof Error ? err.message : "Failed to load shared data";
         console.error("[RequireAuth_Snapshot_Load_Error]", { timestamp: new Date().toISOString(), error: message });
         if (!cancelled) {
           setSnapshotError({ message, code: "SNAPSHOT_LOAD_FAILED" });
           setSnapshotReady(false);
-          retryTimer = setTimeout(() => {
-            void syncSharedSnapshot();
-          }, 5000);
+          if (attempts < 3) {
+            attempts++;
+            const delay = Math.pow(2, attempts) * 1000;
+            retryTimer = setTimeout(() => {
+              void syncSharedSnapshot();
+            }, delay);
+          }
         }
       }
     }
@@ -93,7 +98,7 @@ export default function RequireAuth({ role, allowedRoles }: RequireAuthProps) {
         clearTimeout(retryTimer);
       }
     };
-  }, [allowed, loadSharedSnapshot, token, t]);
+  }, [allowed, loadSharedSnapshot, token]);
 
   if (!token) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (!allowed) return <Navigate to={currentRole === "owner" || currentRole === "admin" ? "/admin" : "/app"} replace />;

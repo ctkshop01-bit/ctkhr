@@ -1,7 +1,7 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
-type Tone = "neutral" | "good" | "warn" | "bad" | "info" | "success" | "warning" | "danger";
+type Tone = "neutral" | "good" | "warn" | "bad" | "info" | "success" | "warning" | "danger" | "leave" | "ot";
 
 export default function Badge({
   className,
@@ -9,20 +9,22 @@ export default function Badge({
   ...props
 }: HTMLAttributes<HTMLSpanElement> & { tone?: Tone }) {
   const tones: Record<Tone, string> = {
-    neutral: "border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300",
-    good: "border-emerald-200 dark:border-emerald-800/80 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300",
-    success: "border-emerald-200 dark:border-emerald-800/80 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300",
-    warn: "border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300",
-    warning: "border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300",
-    bad: "border-rose-200 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300",
-    danger: "border-rose-200 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300",
-    info: "border-blue-200 dark:border-blue-800/80 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300",
+    neutral: "border-[#E7EBF3] bg-[#F7F9FC] text-[#69758C]",
+    good: "border-[#32C7A0]/30 bg-[#E6F8F3] text-[#0D9488]",
+    success: "border-[#32C7A0]/30 bg-[#E6F8F3] text-[#0D9488]",
+    warn: "border-[#F8C95C]/40 bg-[#FEF8E7] text-[#D97706]",
+    warning: "border-[#F8C95C]/40 bg-[#FEF8E7] text-[#D97706]",
+    bad: "border-[#F2768B]/30 bg-[#FDF2F4] text-[#E05B72]",
+    danger: "border-[#F2768B]/30 bg-[#FDF2F4] text-[#E05B72]",
+    info: "border-[#4F6EF7]/30 bg-[#EEF3FF] text-[#4F6EF7]",
+    leave: "border-[#7C5CF5]/30 bg-[#F0ECFE] text-[#7C5CF5]",
+    ot: "border-[#FF9F76]/40 bg-[#FFF2EC] text-[#E05638]",
   };
 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 h-6 text-xs font-medium leading-none whitespace-nowrap select-none",
+        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold leading-none whitespace-nowrap select-none",
         tones[tone],
         className,
       )}

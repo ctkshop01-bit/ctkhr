@@ -118,11 +118,11 @@ async function main() {
           gender, birth_date, nationality, company, department, title, employment_type,
           employment_start_date, probation_end_date, weekly_off_days, primary_attendance_location_id,
           base_salary_cents, overtime_hourly_rate_cents, monthly_paid_leave_days, ot_method,
-          payment_method, bank_name, bank_account_name, social_security_enabled, social_security_section,
+          payment_method, bank_name, bank_account_name, bank_account_number, social_security_enabled, social_security_section,
           emergency_contact_relation, must_change_password_on_first_login, salary_effective_date,
           salary_change_reason, failed_login_count, locked_until_iso, created_at_iso
         ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36
         ) ON CONFLICT (id) DO NOTHING;
       `, [
         u.id, u.username, u.passwordHash, u.name, u.nameTh || null, u.role || 'employee', u.status || 'active', u.employeeNo || null,
@@ -130,7 +130,7 @@ async function main() {
         u.employmentType || 'FULL_TIME', u.employmentStartDate || null, u.probationEndDate || null, u.weeklyOffDays || [0, 6],
         u.primaryAttendanceLocationId || null, BigInt(u.baseSalaryCents || 0), u.overtimeHourlyRateCents ? BigInt(u.overtimeHourlyRateCents) : null,
         u.monthlyPaidLeaveDays || 1.0, u.otMethod || 'STANDARD', u.paymentMethod || 'BANK_TRANSFER', u.bankName || null,
-        u.bankAccountName || null, u.socialSecurityEnabled !== false, u.socialSecuritySection || 'SECTION_33',
+        u.bankAccountName || null, u.bankAccountNumber || null, u.socialSecurityEnabled !== false, u.socialSecuritySection || 'SECTION_33',
         u.emergencyContactRelation || null, u.mustChangePasswordOnFirstLogin || false, u.salaryEffectiveDate || null,
         u.salaryChangeReason || null, u.failedLoginCount || 0, u.lockedUntilIso || null,
         u.createdAtISO || u.createdAtIso || new Date().toISOString()

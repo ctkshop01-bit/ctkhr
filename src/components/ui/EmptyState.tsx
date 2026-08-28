@@ -18,18 +18,18 @@ export default function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30",
+        "flex flex-col items-center justify-center p-8 text-center rounded-[20px] border border-dashed border-[#E7EBF3] bg-white text-[#17213A]",
         className,
       )}
     >
-      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-        <Icon className="h-5 w-5" />
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF3FF] text-[#4F6EF7] shadow-2xs">
+        <Icon className="h-6 w-6" />
       </div>
-      <div className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</div>
+      <div className="mt-3.5 text-base font-bold text-[#17213A]">{title}</div>
       {description ? (
-        <div className="mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">{description}</div>
+        <div className="mt-1 max-w-sm text-xs font-semibold text-[#69758C] leading-relaxed">{description}</div>
       ) : null}
-      {action ? <div className="mt-4">{action}</div> : null}
+      {action ? <div className="mt-4.5">{action}</div> : null}
     </div>
   );
 }

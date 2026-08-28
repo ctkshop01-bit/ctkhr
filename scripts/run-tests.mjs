@@ -33,6 +33,7 @@ const child = spawn(process.execPath, ["--import", "tsx", "--test", "--test-conc
   cwd: root,
   env: {
     ...process.env,
+    DB_PROVIDER: "file",
     NODE_OPTIONS: [
       process.env.NODE_OPTIONS,
       `--require=${join(root, "scripts", "windows-userinfo-shim.cjs")}`,

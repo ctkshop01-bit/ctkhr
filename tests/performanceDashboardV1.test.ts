@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createSeedDb } from "../src/data/seedDb.js";
-import { buildPerformanceDashboardRows } from "../src/pages/admin/PerformanceDashboard.js";
+import { buildPerformanceDashboardRows } from "../src/pages/admin/performanceDashboardUtils.js";
 
 const source = readFileSync(resolve(process.cwd(), "src/pages/admin/PerformanceDashboard.tsx"), "utf8");
 const translations = readFileSync(resolve(process.cwd(), "src/i18n/translations.ts"), "utf8");

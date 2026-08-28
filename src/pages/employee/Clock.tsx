@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   LogIn,
   LogOut,
@@ -6,7 +7,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
-  Info,
+  Clock,
+  ShieldCheck,
+  Briefcase,
 } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
@@ -21,13 +24,13 @@ import {
   formatLocalizedMonth,
   toDateISO,
   toMonthISO,
-  calcOtPayTHB,
   minutesBetween,
   calculateHaversineDistanceMeters,
 } from "@/utils/core";
 import { useT } from "@/i18n/useT";
 import type { ClockType, AttendanceLocation } from "@/types/domain";
 import { getClockPunchState } from "@/pages/employee/clockPunchState";
+import { cn } from "@/lib/utils";
 
 type GeoStatus = "idle" | "requesting" | "granted" | "denied" | "unsupported";
 
@@ -42,6 +45,18 @@ type GeoInfo = {
   nearestLocation?: AttendanceLocation;
   nearestDistance?: number;
 };
+
+function formatDistanceMeters(meters: number, lang: string): string {
+  if (meters < 1000) {
+    if (lang === "th") return `${meters} ม.`;
+    if (lang === "en") return `${meters} m`;
+    return `${meters} 米`;
+  }
+  const km = (meters / 1000).toFixed(1);
+  if (lang === "th") return `${km} กม.`;
+  if (lang === "en") return `${km} km`;
+  return `${km} 公里`;
+}
 
 export default function EmployeeClock() {
   const { userId } = useAuthStore();
@@ -151,11 +166,11 @@ export default function EmployeeClock() {
     if (!clockInISO) {
       return { key: "employee.status.notStarted", text: t("employee.status.notStarted"), tone: "warn" as const };
     }
-    if (clockInISO && !clockOutISO) {
-      return { key: "employee.status.working", text: t("employee.status.working"), tone: "good" as const };
-    }
     if (otStart && !otEnd) {
       return { key: "employee.status.otWorking", text: t("employee.status.otWorking"), tone: "warn" as const };
+    }
+    if (clockInISO && !clockOutISO) {
+      return { key: "employee.status.working", text: t("employee.status.working"), tone: "good" as const };
     }
     if (clockOutISO) {
       return { key: "employee.status.completed", text: t("employee.status.completed"), tone: "good" as const };
@@ -331,187 +346,203 @@ export default function EmployeeClock() {
     return 0;
   }, [otStart, otEnd, now]);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get("tab") === "history" ? "history" : "punch";
+
   return (
-    <div className="pb-20 lg:pb-8 space-y-5 max-w-4xl mx-auto">
-      {/* 1. Header & Live Server Time */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
-              {t("attendance.historyTitle")}
+    <div className="pb-24 lg:pb-8 space-y-4 sm:space-y-5 max-w-2xl mx-auto">
+      {/* Top Tab Switcher */}
+      <div className="flex items-center justify-between gap-2 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl">
+        <button
+          type="button"
+          onClick={() => setSearchParams({ tab: "punch" })}
+          className={cn(
+            "flex-1 py-2 px-3 text-xs font-semibold rounded-lg transition-all",
+            activeTab === "punch"
+              ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs font-bold"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+          )}
+        >
+          {t("nav.clock")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSearchParams({ tab: "history" })}
+          className={cn(
+            "flex-1 py-2 px-3 text-xs font-semibold rounded-lg transition-all",
+            activeTab === "history"
+              ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs font-bold"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+          )}
+        >
+          {t("nav.attendance")}
+        </button>
+      </div>
+
+      {activeTab === "punch" ? (
+        <>
+          {/* A. Today Header & Live Time */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
+              {t("attendance.todayDetail")}
             </h1>
-            <Badge tone="good">{me?.name || me?.username || t("employee.roleEmployee")}</Badge>
+            <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400">
+              {formatLocalizedDate(now, lang)}
+            </p>
           </div>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {t("attendance.officialShift")}：
-            {officialSchedule.hasOfficialSchedule ? (
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                {officialSchedule.startTimeHM} - {officialSchedule.endTimeHM} ({officialSchedule.shiftName})
-              </span>
-            ) : (
-              <span className="font-semibold text-rose-600 dark:text-rose-400">
-                {t("schedule.unassignedNotice")}
-              </span>
-            )}
-            {officialSchedule.isRestDay ? (
-              <span className="ml-2 text-amber-600 dark:text-amber-400 font-medium">（{t("schedule.restDayNotice")}）</span>
-            ) : null}
-          </p>
+
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <Badge tone={currentStatus.tone}>{currentStatus.text}</Badge>
+            <div className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+              {now.toTimeString().slice(0, 8)}
+            </div>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 self-end sm:self-center">
-          <div className="text-right">
-            <div className="text-[11px] text-slate-400 dark:text-slate-500">{t("attendance.serverTime")}</div>
-            <div className="text-lg sm:text-xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-              {now.toTimeString().slice(0, 8)}
+        {/* Shift Schedule Info */}
+        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-1.5 truncate">
+            <Briefcase className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            <span className="truncate">
+              {officialSchedule.hasOfficialSchedule ? (
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  {officialSchedule.startTimeHM} – {officialSchedule.endTimeHM} ({officialSchedule.shiftName})
+                </span>
+              ) : (
+                <span className="text-amber-600 dark:text-amber-400 font-medium">{t("schedule.noSchedule")}</span>
+              )}
+            </span>
+          </div>
+          {officialSchedule.isRestDay && (
+            <span className="text-amber-600 dark:text-amber-400 font-medium shrink-0 ml-2">
+              {t("schedule.restDayNotice")}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* B. Attendance Summary — STRICT 2 x 2 GRID */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        {/* Card 1: Clock In Time */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between min-h-[108px]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{t("employee.home.inTime")}</span>
+            <div className="h-7 w-7 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+              <LogIn className="h-3.5 w-3.5" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+              {clockInISO ? formatTimeHM(clockInISO) : "--:--"}
+            </div>
+            <div className="mt-0.5 text-[11px] truncate">
+              {todayRecord?.lateMinutes && todayRecord.lateMinutes > 0 ? (
+                <span className="text-rose-600 dark:text-rose-400 font-medium tabular-nums">
+                  {t("attendance.lateMinutes", { minutes: todayRecord.lateMinutes })}
+                </span>
+              ) : clockInISO ? (
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium">{t("attendance.normal")}</span>
+              ) : (
+                <span className="text-slate-400 dark:text-slate-500">{t("employee.status.notStarted")}</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Card 2: Clock Out Time */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between min-h-[108px]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{t("employee.home.outTime")}</span>
+            <div className="h-7 w-7 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+              <LogOut className="h-3.5 w-3.5" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+              {clockOutISO ? formatTimeHM(clockOutISO) : "--:--"}
+            </div>
+            <div className="mt-0.5 text-[11px] truncate">
+              {todayRecord?.earlyLeaveMinutes && todayRecord.earlyLeaveMinutes > 0 ? (
+                <span className="text-amber-600 dark:text-amber-400 font-medium tabular-nums">
+                  {t("attendance.earlyMinutes", { minutes: todayRecord.earlyLeaveMinutes })}
+                </span>
+              ) : clockOutISO ? (
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium">{t("status.clockedOut")}</span>
+              ) : (
+                <span className="text-slate-400 dark:text-slate-500">{t("employee.status.notStarted")}</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Card 3: Normal Work Hours */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between min-h-[108px]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{t("attendance.regularHours")}</span>
+            <div className="h-7 w-7 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+              <Clock className="h-3.5 w-3.5" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+              {todayRecord?.regularMinutes ? `${(todayRecord.regularMinutes / 60).toFixed(1)} ${t("common.hours")}` : (officialSchedule.hasOfficialSchedule ? `8.0 ${t("common.hours")}` : "--")}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500 truncate">
+              {officialSchedule.hasOfficialSchedule
+                ? `${officialSchedule.startTimeHM}–${officialSchedule.endTimeHM}`
+                : t("schedule.noSchedule")}
+            </div>
+          </div>
+        </div>
+
+        {/* Card 4: Overtime Hours */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between min-h-[108px]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{t("employee.home.overtime")}</span>
+            <div className="h-7 w-7 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Zap className="h-3.5 w-3.5" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-lg sm:text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+              {otStart && !otEnd
+                ? `${otElapsedMinutes} ${t("common.minutes")}`
+                : todayOtRequest
+                  ? `${todayOtRequest.actualMinutes ?? Math.round(todayOtRequest.hours * 60)} ${t("common.minutes")}`
+                  : `0 ${t("common.minutes")}`}
+            </div>
+            <div className="mt-0.5 text-[11px] truncate">
+              {todayOtRequest ? (
+                <span className={todayOtRequest.status === "approved" ? "text-emerald-600 font-medium" : "text-amber-600 font-medium"}>
+                  {todayOtRequest.status === "approved" ? t("status.approved") : t("status.pending")}
+                </span>
+              ) : otStart && !otEnd ? (
+                <span className="text-blue-600 dark:text-blue-400 font-medium animate-pulse">{t("status.working")}</span>
+              ) : (
+                <span className="text-slate-400 dark:text-slate-500">{t("common.none")}</span>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {!officialSchedule.hasOfficialSchedule && !officialSchedule.isRestDay && (
-        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 flex items-start gap-3">
-          <Info className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-          <div className="text-xs space-y-1">
-            <div className="font-bold text-sm">{t("schedule.unassignedNotice")}</div>
-            <div className="text-slate-600 dark:text-slate-300">
-              {t("schedule.noSchedule")}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 2. Today's Attendance Detail Card */}
-      <Card className="border-slate-200 dark:border-slate-800">
-        <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CardTitle className="text-base">{t("attendance.todayDetail")}</CardTitle>
-              <span className="text-xs text-slate-500 font-medium">{formatLocalizedDate(now, lang)}</span>
-            </div>
-            <Badge tone={currentStatus.tone}>{currentStatus.text}</Badge>
-          </div>
+      {/* C. Dedicated Punch Action Card */}
+      <Card className="border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+        <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800/80 px-4 sm:px-5 pt-4">
+          <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+            {t("employee.clock.punchCardTitle")}
+          </CardTitle>
         </CardHeader>
 
         <CardContent className="p-4 sm:p-5 space-y-4">
-          {/* Detail Metric Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {/* Clock In */}
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-850 border border-slate-100 dark:border-slate-800">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">{t("attendance.colIn")}</div>
-              <div className="mt-1 text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                {clockInISO ? formatTimeHM(clockInISO) : "--:--"}
-              </div>
-              <div className="mt-0.5 text-[11px]">
-                {todayRecord?.lateMinutes && todayRecord.lateMinutes > 0 ? (
-                  <span className="text-rose-600 dark:text-rose-400 font-medium tabular-nums">
-                    {t("attendance.lateMinutes", { minutes: todayRecord.lateMinutes })}
-                  </span>
-                ) : clockInISO ? (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">{t("attendance.normal")}</span>
-                ) : (
-                  <span className="text-slate-400">{t("attendance.none")}</span>
-                )}
-              </div>
-            </div>
-
-            {/* Clock Out */}
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-850 border border-slate-100 dark:border-slate-800">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">{t("attendance.colOut")}</div>
-              <div className="mt-1 text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                {clockOutISO ? formatTimeHM(clockOutISO) : "--:--"}
-              </div>
-              <div className="mt-0.5 text-[11px]">
-                {todayRecord?.earlyLeaveMinutes && todayRecord.earlyLeaveMinutes > 0 ? (
-                  <span className="text-amber-600 dark:text-amber-400 font-medium tabular-nums">
-                    {t("attendance.earlyMinutes", { minutes: todayRecord.earlyLeaveMinutes })}
-                  </span>
-                ) : clockOutISO ? (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">{t("status.clockedOut")}</span>
-                ) : (
-                  <span className="text-slate-400">{t("attendance.none")}</span>
-                )}
-              </div>
-            </div>
-
-            {/* Regular Hours */}
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-850 border border-slate-100 dark:border-slate-800">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">{t("attendance.regularHours")}</div>
-              <div className="mt-1 text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                {todayRecord?.regularMinutes ? `${(todayRecord.regularMinutes / 60).toFixed(1)} ${t("common.hours")}` : (officialSchedule.hasOfficialSchedule ? `8.0 ${t("common.hours")}` : "--")}
-              </div>
-              <div className="mt-0.5 text-[11px] text-slate-400">
-                {officialSchedule.hasOfficialSchedule
-                  ? `${t("schedule.officialShift")} ${officialSchedule.startTimeHM}-${officialSchedule.endTimeHM}`
-                  : t("schedule.noSchedule")}
-              </div>
-            </div>
-
-            {/* Overtime Info */}
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-850 border border-slate-100 dark:border-slate-800">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">{t("attendance.colOt")}</div>
-              <div className="mt-1 text-base font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                {otStart && !otEnd
-                  ? `${otElapsedMinutes} ${t("common.minutes")}`
-                  : todayOtRequest
-                    ? `${todayOtRequest.actualMinutes ?? Math.round(todayOtRequest.hours * 60)} ${t("common.minutes")}`
-                    : `0 ${t("common.minutes")}`}
-              </div>
-              <div className="mt-0.5 text-[11px]">
-                {todayOtRequest ? (
-                  <Badge tone={todayOtRequest.status === "approved" ? "good" : "warn"}>
-                    {todayOtRequest.status === "approved" ? t("status.approved") : t("status.pending")}
-                  </Badge>
-                ) : otStart && !otEnd ? (
-                  <span className="text-blue-600 dark:text-blue-400 font-medium animate-pulse">{t("status.working")}</span>
-                ) : (
-                  <span className="text-slate-400">{t("common.none")}</span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* OT Detailed Calculation Note if active or finished */}
-          {(otStart || todayOtRequest) && (
-            <div className="p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-              <Info className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-semibold">{t("overtime.title")}：</span>
-                <span className="ml-1">
-                  {t("overtime.rateInfo")}
-                  {todayOtRequest ? (
-                    <>
-                      {t("overtime.actualMinutes")}：
-                      <span className="font-bold">
-                        {todayOtRequest.actualMinutes ?? Math.round(todayOtRequest.hours * 60)} {t("common.minutes")}
-                      </span>
-                      ，{t("overtime.estimatedPayTag", { amount: calcOtPayTHB(todayOtRequest.actualMinutes ?? Math.round(todayOtRequest.hours * 60)) })}
-                      {todayOtRequest.status === "approved" && (
-                        <span className="ml-1 font-bold text-emerald-700 dark:text-emerald-300">
-                          （{t("overtime.approvedMinutesTag", { minutes: todayOtRequest.approvedMinutes ?? todayOtRequest.actualMinutes })} · {" "}
-                          {(todayOtRequest.overtimePayCents / 100).toFixed(2)} THB）
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {t("status.working")}：
-                      <span className="font-bold">{otElapsedMinutes} {t("common.minutes")}</span>，{t("overtime.estimatedPayTag", { amount: calcOtPayTHB(otElapsedMinutes) })}
-                      {t("overtime.payDisclaimer")}
-                    </>
-                  )}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Quick Punch Bar on Attendance Page */}
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2.5">
-            <span className="text-xs text-slate-500 font-medium mr-1">{t("nav.clock")}：</span>
-            <Button
-              size="sm"
-              variant={canClockIn ? "primary" : "secondary"}
-              disabled={!canClockIn}
+          {/* STRICT 2 x 2 Punch Action Grid */}
+          <div className="grid grid-cols-2 gap-3">
+            {/* Action 1: Clock In */}
+            <button
+              type="button"
+              disabled={!canClockIn || submittingPunch}
               onClick={() =>
                 handlePunchClick({
                   type: "in",
@@ -519,16 +550,49 @@ export default function EmployeeClock() {
                   confirmText: t("employee.clock.confirmClockIn"),
                 })
               }
-              className="gap-1 text-xs"
+              className={cn(
+                "relative min-h-[100px] h-[104px] p-3.5 rounded-2xl flex flex-col justify-between items-start text-left transition-all select-none w-full overflow-hidden",
+                canClockIn
+                  ? "bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 text-white shadow-md shadow-blue-500/25 hover:opacity-95 active:scale-[0.98] border-0"
+                  : clockInISO
+                    ? "bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800 cursor-default"
+                    : "bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200/80 dark:border-slate-800 cursor-not-allowed opacity-80",
+              )}
             >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>{t("attendance.clockIn")}</span>
-            </Button>
+              <div className="flex items-center justify-between w-full">
+                <div
+                  className={cn(
+                    "h-8 w-8 rounded-xl flex items-center justify-center shrink-0",
+                    canClockIn ? "bg-white/20 text-white" : "bg-slate-200/80 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400",
+                  )}
+                >
+                  <LogIn className="h-4 w-4" />
+                </div>
+                {clockInISO && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300">
+                    {t("status.clockedIn")}
+                  </span>
+                )}
+              </div>
+              <div className="w-full min-w-0">
+                <div className="font-bold text-sm sm:text-base leading-tight truncate w-full">
+                  {t("attendance.clockIn")}
+                </div>
+                <div
+                  className={cn(
+                    "text-[11px] mt-0.5 line-clamp-1",
+                    canClockIn ? "text-white/90" : "text-slate-400 dark:text-slate-500",
+                  )}
+                >
+                  {clockInISO ? formatTimeHM(clockInISO) : t("employee.clock.descIn")}
+                </div>
+              </div>
+            </button>
 
-            <Button
-              size="sm"
-              variant={canClockOut ? "primary" : "secondary"}
-              disabled={!canClockOut}
+            {/* Action 2: Clock Out */}
+            <button
+              type="button"
+              disabled={!canClockOut || submittingPunch}
               onClick={() =>
                 handlePunchClick({
                   type: "out",
@@ -536,16 +600,49 @@ export default function EmployeeClock() {
                   confirmText: t("employee.clock.confirmClockOut"),
                 })
               }
-              className="gap-1 text-xs"
+              className={cn(
+                "relative min-h-[100px] h-[104px] p-3.5 rounded-2xl flex flex-col justify-between items-start text-left transition-all select-none w-full overflow-hidden",
+                canClockOut
+                  ? "bg-gradient-to-br from-teal-600 via-emerald-600 to-green-600 text-white shadow-md shadow-teal-500/25 hover:opacity-95 active:scale-[0.98] border-0"
+                  : clockOutISO
+                    ? "bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800 cursor-default"
+                    : "bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200/80 dark:border-slate-800 cursor-not-allowed opacity-80",
+              )}
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>{t("attendance.clockOut")}</span>
-            </Button>
+              <div className="flex items-center justify-between w-full">
+                <div
+                  className={cn(
+                    "h-8 w-8 rounded-xl flex items-center justify-center shrink-0",
+                    canClockOut ? "bg-white/20 text-white" : "bg-slate-200/80 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400",
+                  )}
+                >
+                  <LogOut className="h-4 w-4" />
+                </div>
+                {clockOutISO && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300">
+                    {t("status.clockedOut")}
+                  </span>
+                )}
+              </div>
+              <div className="w-full min-w-0">
+                <div className="font-bold text-sm sm:text-base leading-tight truncate w-full">
+                  {t("attendance.clockOut")}
+                </div>
+                <div
+                  className={cn(
+                    "text-[11px] mt-0.5 line-clamp-1",
+                    canClockOut ? "text-white/90" : "text-slate-400 dark:text-slate-500",
+                  )}
+                >
+                  {clockOutISO ? formatTimeHM(clockOutISO) : t("employee.clock.descOut")}
+                </div>
+              </div>
+            </button>
 
-            <Button
-              size="sm"
-              variant={canOtStart ? "outline" : "secondary"}
-              disabled={!canOtStart}
+            {/* Action 3: Start OT */}
+            <button
+              type="button"
+              disabled={!canOtStart || submittingPunch}
               onClick={() =>
                 handlePunchClick({
                   type: "ot_start",
@@ -553,16 +650,49 @@ export default function EmployeeClock() {
                   confirmText: t("employee.clock.confirmOtStart"),
                 })
               }
-              className="gap-1 text-xs text-amber-700 dark:text-amber-300 border-amber-300"
+              className={cn(
+                "relative min-h-[100px] h-[104px] p-3.5 rounded-2xl flex flex-col justify-between items-start text-left transition-all select-none w-full overflow-hidden",
+                canOtStart
+                  ? "bg-gradient-to-br from-amber-500 via-orange-500 to-amber-600 text-white shadow-md shadow-amber-500/25 hover:opacity-95 active:scale-[0.98] border-0"
+                  : otStart
+                    ? "bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800 cursor-default"
+                    : "bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200/80 dark:border-slate-800 cursor-not-allowed opacity-80",
+              )}
             >
-              <Zap className="h-3.5 w-3.5 text-amber-500" />
-              <span>{t("attendance.otStart")}</span>
-            </Button>
+              <div className="flex items-center justify-between w-full">
+                <div
+                  className={cn(
+                    "h-8 w-8 rounded-xl flex items-center justify-center shrink-0",
+                    canOtStart ? "bg-white/20 text-white" : "bg-slate-200/80 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400",
+                  )}
+                >
+                  <Zap className="h-4 w-4" />
+                </div>
+                {otStart && !otEnd && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 animate-pulse">
+                    {t("status.working")}
+                  </span>
+                )}
+              </div>
+              <div className="w-full min-w-0">
+                <div className="font-bold text-sm sm:text-base leading-tight truncate w-full">
+                  {t("attendance.otStart")}
+                </div>
+                <div
+                  className={cn(
+                    "text-[11px] mt-0.5 line-clamp-1",
+                    canOtStart ? "text-white/90" : "text-slate-400 dark:text-slate-500",
+                  )}
+                >
+                  {otStart ? formatTimeHM(otStart.timeISO) : t("employee.clock.descOtStart")}
+                </div>
+              </div>
+            </button>
 
-            <Button
-              size="sm"
-              variant={canOtEnd ? "danger" : "secondary"}
-              disabled={!canOtEnd}
+            {/* Action 4: End OT */}
+            <button
+              type="button"
+              disabled={!canOtEnd || submittingPunch}
               onClick={() =>
                 handlePunchClick({
                   type: "ot_end",
@@ -570,21 +700,123 @@ export default function EmployeeClock() {
                   confirmText: t("employee.clock.confirmOtEnd"),
                 })
               }
-              className="gap-1 text-xs"
+              className={cn(
+                "relative min-h-[100px] h-[104px] p-3.5 rounded-2xl flex flex-col justify-between items-start text-left transition-all select-none w-full overflow-hidden",
+                canOtEnd
+                  ? "bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-700 text-white shadow-md shadow-emerald-500/25 hover:opacity-95 active:scale-[0.98] border-0"
+                  : otEnd
+                    ? "bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800 cursor-default"
+                    : "bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200/80 dark:border-slate-800 cursor-not-allowed opacity-80",
+              )}
             >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{t("attendance.otEnd")}</span>
-            </Button>
+              <div className="flex items-center justify-between w-full">
+                <div
+                  className={cn(
+                    "h-8 w-8 rounded-xl flex items-center justify-center shrink-0",
+                    canOtEnd ? "bg-white/20 text-white" : "bg-slate-200/80 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400",
+                  )}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                </div>
+                {otEnd && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                    {t("employee.home.otEnded")}
+                  </span>
+                )}
+              </div>
+              <div className="w-full min-w-0">
+                <div className="font-bold text-sm sm:text-base leading-tight truncate w-full">
+                  {t("attendance.otEnd")}
+                </div>
+                <div
+                  className={cn(
+                    "text-[11px] mt-0.5 line-clamp-1",
+                    canOtEnd ? "text-white/90" : "text-slate-400 dark:text-slate-500",
+                  )}
+                >
+                  {otEnd ? formatTimeHM(otEnd.timeISO) : t("employee.clock.descOtEnd")}
+                </div>
+              </div>
+            </button>
+          </div>
+
+          {/* D. Attendance Location / GPS Status Card */}
+          <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={cn(
+                  "h-8 w-8 rounded-lg flex items-center justify-center shrink-0",
+                  geoInfo?.inRange
+                    ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400"
+                    : geoStatus === "granted"
+                      ? "bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400"
+                      : "bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400",
+                )}
+              >
+                <ShieldCheck className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                  {geoInfo?.matchedLocation?.name || geoInfo?.nearestLocation?.name || "Bangkok HQ Attendance Center"}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {authorizedLocations.length > 1
+                    ? `${authorizedLocations.length} ${t("admin.locations.totalCount")}`
+                    : (geoInfo?.matchedLocation?.address || "HQ Center")}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-right shrink-0">
+              {geoStatus === "granted" && geoInfo ? (
+                geoInfo.inRange ? (
+                  <div className="flex flex-col items-end">
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {t("location.inRange")}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {formatDistanceMeters(geoInfo.distanceMeters, lang)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-end">
+                    <span className="font-semibold text-amber-600 dark:text-amber-400 text-xs flex items-center gap-1">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {t("location.outOfRange")}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {formatDistanceMeters(geoInfo.nearestDistance ?? geoInfo.distanceMeters, lang)}
+                    </span>
+                  </div>
+                )
+              ) : geoStatus === "requesting" ? (
+                <span className="text-blue-600 dark:text-blue-400 flex items-center gap-1 font-medium">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("action.loading")}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={requestGpsLocation}
+                  className="px-2.5 py-1 text-[11px] font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 rounded-lg transition-colors"
+                >
+                  {t("location.located")}
+                </button>
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>
-
-      {/* 3. Monthly Attendance History */}
-      <Card className="border-slate-200 dark:border-slate-800">
-        <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
+        </>
+      ) : (
+        /* E. Attendance History Section (shown on history tab) */
+        <Card className="border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+        <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800 px-4 sm:px-5 pt-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div>
-              <CardTitle className="text-base">{t("attendance.historyTitle")}</CardTitle>
+              <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                {t("employee.clock.historyTitle")}
+              </CardTitle>
               <CardDescription className="text-xs">{formatLocalizedMonth(selectedMonth, lang)}</CardDescription>
             </div>
 
@@ -614,107 +846,167 @@ export default function EmployeeClock() {
 
         <CardContent className="p-0">
           {filteredHistory.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-400">{t("admin.analytics.noData")}</div>
+            <div className="py-10 text-center text-xs text-slate-400">{t("admin.analytics.noData")}</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-850/60 text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
-                    <th className="py-2.5 px-4 font-semibold">{t("attendance.colDate")}</th>
-                    <th className="py-2.5 px-3 font-semibold">{t("attendance.colShift")}</th>
-                    <th className="py-2.5 px-3 font-semibold">{t("attendance.colIn")}</th>
-                    <th className="py-2.5 px-3 font-semibold">{t("attendance.colOut")}</th>
-                    <th className="py-2.5 px-3 font-semibold">{t("attendance.colRegular")}</th>
-                    <th className="py-2.5 px-3 font-semibold">{t("attendance.colLate")}</th>
-                    <th className="py-2.5 px-3 font-semibold">{t("attendance.colEarly")}</th>
-                    <th className="py-2.5 px-3 font-semibold">{t("attendance.colOt")}</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">{t("attendance.colStatus")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredHistory.map(item => {
-                    const statusTone =
-                      item.status === "normal"
-                        ? "good"
-                        : item.status === "late" || item.status === "early_leave"
-                          ? "warn"
-                          : item.status === "missing"
-                            ? "bad"
-                            : "neutral";
+            <>
+              {/* Mobile View: Cards */}
+              <div className="block sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredHistory.map(item => {
+                  const statusTone =
+                    item.status === "normal"
+                      ? "good"
+                      : item.status === "late" || item.status === "early_leave"
+                        ? "warn"
+                        : item.status === "missing"
+                          ? "bad"
+                          : "neutral";
 
-                    const statusLabel =
-                      item.status === "normal"
-                        ? t("attendance.normal")
-                        : item.status === "late"
-                          ? t("attendance.late")
-                          : item.status === "early_leave"
-                            ? t("attendance.early_leave")
-                            : item.status === "leave"
-                              ? t("attendance.leave")
-                              : item.status === "missing"
-                                ? t("attendance.missing")
-                                : item.status;
+                  const statusLabel =
+                    item.status === "normal"
+                      ? t("attendance.normal")
+                      : item.status === "late"
+                        ? t("attendance.late")
+                        : item.status === "early_leave"
+                          ? t("attendance.early_leave")
+                          : item.status === "leave"
+                            ? t("attendance.leave")
+                            : item.status === "missing"
+                              ? t("attendance.missing")
+                              : item.status;
 
-                    return (
-                      <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/40">
-                        <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                  return (
+                    <div key={item.id} className="p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 text-xs">
                           {formatLocalizedDate(item.dateISO, lang)}
-                        </td>
-                        <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
-                          {item.scheduledStartHM && item.scheduledEndHM
-                            ? `${item.scheduledStartHM}-${item.scheduledEndHM}`
-                            : "08:00-17:00"}
-                        </td>
-                        <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 tabular-nums">
-                          {item.clockInISO ? formatTimeHM(item.clockInISO) : "--:--"}
-                        </td>
-                        <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 tabular-nums">
-                          {item.clockOutISO ? formatTimeHM(item.clockOutISO) : "--:--"}
-                        </td>
-                        <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
-                          {item.regularMinutes ? `${(item.regularMinutes / 60).toFixed(1)}h` : "--"}
-                        </td>
-                        <td className="py-3 px-3">
-                          {item.lateMinutes && item.lateMinutes > 0 ? (
-                            <span className="text-rose-600 dark:text-rose-400 font-medium">
-                              +{item.lateMinutes}m
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">-</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3">
-                          {item.earlyLeaveMinutes && item.earlyLeaveMinutes > 0 ? (
-                            <span className="text-amber-600 dark:text-amber-400 font-medium">
-                              -{item.earlyLeaveMinutes}m
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">-</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3">
-                          {item.otMinutes && item.otMinutes > 0 ? (
-                            <span className="text-amber-600 dark:text-amber-400 font-medium">
-                              {item.otMinutes}m
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">-</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <Badge tone={statusTone}>{statusLabel}</Badge>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </span>
+                        <Badge tone={statusTone}>{statusLabel}</Badge>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
+                        <div>
+                          <span className="text-slate-400 mr-1">{t("attendance.colIn")}:</span>
+                          <span className="font-medium tabular-nums">{item.clockInISO ? formatTimeHM(item.clockInISO) : "--:--"}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 mr-1">{t("attendance.colOut")}:</span>
+                          <span className="font-medium tabular-nums">{item.clockOutISO ? formatTimeHM(item.clockOutISO) : "--:--"}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 mr-1">{t("attendance.colRegular")}:</span>
+                          <span className="font-medium tabular-nums">{item.regularMinutes ? `${(item.regularMinutes / 60).toFixed(1)}h` : "--"}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 mr-1">{t("attendance.colOt")}:</span>
+                          <span className="font-medium tabular-nums">{item.otMinutes ? `${item.otMinutes}m` : "--"}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop View: Table */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-850/60 text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                      <th className="py-2.5 px-4 font-semibold">{t("attendance.colDate")}</th>
+                      <th className="py-2.5 px-3 font-semibold">{t("attendance.colShift")}</th>
+                      <th className="py-2.5 px-3 font-semibold">{t("attendance.colIn")}</th>
+                      <th className="py-2.5 px-3 font-semibold">{t("attendance.colOut")}</th>
+                      <th className="py-2.5 px-3 font-semibold">{t("attendance.colRegular")}</th>
+                      <th className="py-2.5 px-3 font-semibold">{t("attendance.colLate")}</th>
+                      <th className="py-2.5 px-3 font-semibold">{t("attendance.colEarly")}</th>
+                      <th className="py-2.5 px-3 font-semibold">{t("attendance.colOt")}</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">{t("attendance.colStatus")}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredHistory.map(item => {
+                      const statusTone =
+                        item.status === "normal"
+                          ? "good"
+                          : item.status === "late" || item.status === "early_leave"
+                            ? "warn"
+                            : item.status === "missing"
+                              ? "bad"
+                              : "neutral";
+
+                      const statusLabel =
+                        item.status === "normal"
+                          ? t("attendance.normal")
+                          : item.status === "late"
+                            ? t("attendance.late")
+                            : item.status === "early_leave"
+                              ? t("attendance.early_leave")
+                              : item.status === "leave"
+                                ? t("attendance.leave")
+                                : item.status === "missing"
+                                  ? t("attendance.missing")
+                                  : item.status;
+
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/40">
+                          <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                            {formatLocalizedDate(item.dateISO, lang)}
+                          </td>
+                          <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                            {item.scheduledStartHM && item.scheduledEndHM
+                              ? `${item.scheduledStartHM}-${item.scheduledEndHM}`
+                              : "08:00-17:00"}
+                          </td>
+                          <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 tabular-nums">
+                            {item.clockInISO ? formatTimeHM(item.clockInISO) : "--:--"}
+                          </td>
+                          <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 tabular-nums">
+                            {item.clockOutISO ? formatTimeHM(item.clockOutISO) : "--:--"}
+                          </td>
+                          <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
+                            {item.regularMinutes ? `${(item.regularMinutes / 60).toFixed(1)}h` : "--"}
+                          </td>
+                          <td className="py-3 px-3">
+                            {item.lateMinutes && item.lateMinutes > 0 ? (
+                              <span className="text-rose-600 dark:text-rose-400 font-medium">
+                                +{item.lateMinutes}m
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            {item.earlyLeaveMinutes && item.earlyLeaveMinutes > 0 ? (
+                              <span className="text-amber-600 dark:text-amber-400 font-medium">
+                                -{item.earlyLeaveMinutes}m
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            {item.otMinutes && item.otMinutes > 0 ? (
+                              <span className="text-amber-600 dark:text-amber-400 font-medium">
+                                {item.otMinutes}m
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <Badge tone={statusTone}>{statusLabel}</Badge>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
+      )}
 
-      {/* 4. GPS Confirmation Modal */}
+      {/* GPS Confirmation Modal */}
       <Dialog
         open={gpsModalOpen}
         title={pendingPunch?.title ?? t("attendance.clockNow")}
@@ -793,11 +1085,11 @@ export default function EmployeeClock() {
                 {geoStatus === "granted" && geoInfo ? (
                   geoInfo.inRange ? (
                     <span className="text-emerald-600 font-medium">
-                      ✓ {t("location.inRange")}（{geoInfo.matchedLocation?.name || geoInfo.addressText} · {geoInfo.distanceMeters}m）
+                      ✓ {t("location.inRange")}（{geoInfo.matchedLocation?.name || geoInfo.addressText} · {formatDistanceMeters(geoInfo.distanceMeters, lang)}）
                     </span>
                   ) : (
                     <span className="text-amber-600 font-medium">
-                      ✕ {t("location.outOfRange")}（{geoInfo.nearestLocation?.name || t("location.title")} {geoInfo.nearestDistance ?? geoInfo.distanceMeters}m）
+                      ✕ {t("location.outOfRange")}（{geoInfo.nearestLocation?.name || t("location.title")} {formatDistanceMeters(geoInfo.nearestDistance ?? geoInfo.distanceMeters, lang)}）
                     </span>
                   )
                 ) : geoStatus === "requesting" ? (

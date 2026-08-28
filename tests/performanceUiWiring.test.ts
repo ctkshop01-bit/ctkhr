@@ -32,7 +32,7 @@ test("performance routes, nav labels and task interactions are wired", () => {
   assert.match(employeeClock, /performance|evaluate/i);
   assert.match(adminLayout, /nav\.performanceSettings|performance-settings/);
   assert.match(adminLayout, /nav\.performanceDashboard|performance-dashboard/);
-  assert.match(adminDashboard, /taskType/);
+  assert.match(adminApprovals, /taskType/);
   assert.match(adminApprovals, /"task"/);
   assert.match(adminApprovals, /reviewTaskCompletion/);
   assert.match(adminApprovals, /submitted/);

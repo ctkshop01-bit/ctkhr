@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { loadPgAuditLogPage, loadPgDb, savePgDb } from "./pg-store.mjs";
+import { hashPasswordArgon2 } from "./security.mjs";
 
 export const DEFAULT_SSO_POLICIES = [
   {
@@ -205,3 +206,49 @@ export async function saveSharedDb(filePath, db, options = {}) {
   await ensureParentDir(filePath);
   await writeFile(filePath, JSON.stringify(db, null, 2), "utf8");
 }
+
+export async function resetPasswordSharedDb(db, username, newPassword, actorUser) {
+  const normalized = String(username || "").trim().toLowerCase();
+  const user = (db.users || []).find(u => u.id === username || (u.username && u.username.toLowerCase() === normalized));
+  if (!user) return { ok: false, code: "USER_NOT_FOUND", message: "User not found" };
+
+  const actorRole = actorUser?.role || "system";
+  const actorId = actorUser?.id || "system_recovery";
+  const isQuickAdmin = actorId === "usr_local_quick_admin" || actorUser?.username === "preview-quick-admin" || actorUser?.username === "local-quick-admin";
+
+  if (user.role === "owner") {
+    if (isQuickAdmin) {
+      return { ok: false, code: "QUICK_ADMIN_OWNER_RESET_BLOCKED", message: "Quick Admin cannot modify OWNER password" };
+    }
+    if (actorRole !== "owner" && actorRole !== "system" && actorId !== "system_recovery") {
+      return { ok: false, code: "FORBIDDEN", message: "Only OWNER or authorized system recovery can reset OWNER password" };
+    }
+  }
+
+  const passwordHash = await hashPasswordArgon2(newPassword);
+  user.passwordHash = passwordHash;
+  user.failedLoginCount = 0;
+  user.lockedUntilISO = null;
+
+  if (Array.isArray(db.sessions)) {
+    for (const sess of db.sessions) {
+      if (sess.userId === user.id && !sess.revokedAt) {
+        sess.revokedAt = new Date().toISOString();
+      }
+    }
+  }
+
+  if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+  db.auditLogs.unshift({
+    id: `audit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    actorUserId: actorId,
+    actorRole: actorRole,
+    action: "password_reset",
+    entityId: user.id,
+    reason: `Controlled password reset for user ${user.username} (${user.role})`,
+    timestampISO: new Date().toISOString(),
+  });
+
+  return { ok: true, userId: user.id, username: user.username };
+}
+

@@ -21,6 +21,7 @@
     "package:portable": "npm run build && node scripts/make-portable-release.mjs"
   },
   "dependencies": {
+    "@google-cloud/cloud-sql-connector": "^1.11.3",
     "@types/express": "^5.0.6",
     "@types/pg": "^8.21.0",
     "argon2": "0.41.1",
@@ -30,6 +31,7 @@
     "esbuild": "^0.28.2",
     "express": "^5.2.1",
     "lucide-react": "^0.511.0",
+    "motion": "^13.1.1",
     "pg": "^8.23.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

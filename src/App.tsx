@@ -39,7 +39,7 @@ import AuditLog from "@/pages/admin/AuditLog";
 function IndexRedirect() {
   const { token, role } = useAuthStore();
   if (!token) return <Navigate to="/login" replace />;
-  return <Navigate to={role === "owner" || role === "admin" ? "/admin" : "/app"} replace />;
+  return <Navigate to={["owner", "admin", "accountant"].includes(role ?? "") ? "/admin" : "/app"} replace />;
 }
 
 function NotFound() {
@@ -81,30 +81,35 @@ export default function App() {
             </Route>
           </Route>
 
-          {/* Admin Portal */}
-          <Route element={<RequireAuth allowedRoles={["owner", "admin"]} />}>
+          {/* Admin & Accountant Portal */}
+          <Route element={<RequireAuth allowedRoles={["owner", "admin", "accountant"]} />}>
             <Route path="/admin" element={<AdminLayout />}>
               <Route index element={<AdminDashboard />} />
-              <Route path="employees" element={<AdminEmployees />} />
-              <Route path="locations" element={<AdminAttendanceLocations />} />
-              <Route path="approvals" element={<AdminApprovals />} />
-              <Route path="leave" element={<AdminApprovals />} />
               <Route path="payroll" element={<AdminPayroll />} />
-              <Route path="announcements" element={<AdminAnnouncements />} />
-              <Route path="handbook" element={<AdminHandbook />} />
-              <Route path="admin-account" element={<AdminAccount />} />
-              <Route path="settings" element={<AdminAccount />} />
+              <Route path="employees" element={<AdminEmployees />} />
+
+              {/* Admin & Owner Only Routes */}
+              <Route element={<RequireAuth allowedRoles={["owner", "admin"]} />}>
+                <Route path="locations" element={<AdminAttendanceLocations />} />
+                <Route path="approvals" element={<AdminApprovals />} />
+                <Route path="leave" element={<AdminApprovals />} />
+                <Route path="announcements" element={<AdminAnnouncements />} />
+                <Route path="handbook" element={<AdminHandbook />} />
+                <Route path="admin-account" element={<AdminAccount />} />
+                <Route path="settings" element={<AdminAccount />} />
+                <Route path="settings/company" element={<AdminCompanyProfile />} />
+                <Route path="company" element={<AdminCompanyProfile />} />
+                <Route path="approval-settings" element={<ApprovalSettings />} />
+                <Route path="performance-settings" element={<PerformanceSettings />} />
+                <Route path="performance-dashboard" element={<PerformanceDashboard />} />
+                <Route path="analytics" element={<AdminAnalytics />} />
+              </Route>
+
+              {/* Owner Only Routes */}
               <Route element={<RequireAuth role="owner" />}>
                 <Route path="admin-management" element={<AdminManagement />} />
                 <Route path="audit-log" element={<AuditLog />} />
               </Route>
-              <Route path="settings/company" element={<AdminCompanyProfile />} />
-              <Route path="company" element={<AdminCompanyProfile />} />
-              {/* Ancillary administrative routes */}
-              <Route path="approval-settings" element={<ApprovalSettings />} />
-              <Route path="performance-settings" element={<PerformanceSettings />} />
-              <Route path="performance-dashboard" element={<PerformanceDashboard />} />
-              <Route path="analytics" element={<AdminAnalytics />} />
             </Route>
           </Route>
 

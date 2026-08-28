@@ -137,7 +137,7 @@ export interface SocialSecurityPolicy {
   updatedAtISO?: string;
 }
 
-export type UserRole = "owner" | "admin" | "employee" | "manager";
+export type UserRole = "owner" | "admin" | "accountant" | "employee" | "manager";
 
 export type UserStatus = "active" | "inactive" | "probation" | "suspended" | "resigned" | "terminated";
 
@@ -597,6 +597,7 @@ export interface PayrollItem {
   taxCalculationSnapshot?: TaxCalculationSnapshot;
   deductionsCents: number;
   netPayCents: number;
+  paymentDate?: string | null;
   reviewRequired?: boolean;
   reviewReason?: string;
   generatedAtISO: string;
@@ -735,6 +736,7 @@ export interface PayslipItem {
   
   // Issuance & Lifecycle
   isOfficial: boolean;
+  paymentDate?: string | null;
   issuedAtISO?: string;
   issuedByUserId?: string;
   voidedAtISO?: string;

@@ -37,27 +37,38 @@ export const employeeV2 = {
       if (!existing.rowCount && !passwordHash) throw Object.assign(new Error("Initial password required"), { code: "INITIAL_PASSWORD_REQUIRED" });
       if (input.role === "owner" && session.role !== "owner") throw Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" });
       const result = await client.query(`INSERT INTO users
-        (id,username,password_hash,name,name_th,role,status,employee_no,department,title,employment_type,
-         employment_start_date,weekly_off_days,primary_attendance_location_id,base_salary_cents,
-         overtime_hourly_rate_cents,monthly_paid_leave_days,ot_method,payment_method,social_security_enabled,
+        (id,username,email,password_hash,name,name_th,role,status,employee_no,gender,birth_date,
+         nationality,company,department,title,employment_type,employment_start_date,probation_end_date,
+         weekly_off_days,primary_attendance_location_id,base_salary_cents,overtime_hourly_rate_cents,
+         monthly_paid_leave_days,ot_method,payment_method,bank_name,bank_account_name,bank_account_number,
+         social_security_enabled,social_security_section,emergency_contact_relation,
          must_change_password_on_first_login,salary_effective_date,salary_change_reason)
-        VALUES($1,$2,COALESCE($3,''),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+        VALUES($1,$2,$3,COALESCE($4,''),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
         ON CONFLICT(id) DO UPDATE SET username=EXCLUDED.username,
-          password_hash=CASE WHEN $3 IS NULL THEN users.password_hash ELSE $3 END,name=EXCLUDED.name,name_th=EXCLUDED.name_th,
-          role=EXCLUDED.role,status=EXCLUDED.status,employee_no=EXCLUDED.employee_no,department=EXCLUDED.department,
+          email=EXCLUDED.email,
+          password_hash=CASE WHEN $4 IS NULL THEN users.password_hash ELSE $4 END,name=EXCLUDED.name,name_th=EXCLUDED.name_th,
+          role=EXCLUDED.role,status=EXCLUDED.status,employee_no=EXCLUDED.employee_no,gender=EXCLUDED.gender,birth_date=EXCLUDED.birth_date,
+          nationality=EXCLUDED.nationality,company=EXCLUDED.company,department=EXCLUDED.department,
           title=EXCLUDED.title,employment_type=EXCLUDED.employment_type,employment_start_date=EXCLUDED.employment_start_date,
-          weekly_off_days=EXCLUDED.weekly_off_days,primary_attendance_location_id=EXCLUDED.primary_attendance_location_id,
+          probation_end_date=EXCLUDED.probation_end_date,weekly_off_days=EXCLUDED.weekly_off_days,
+          primary_attendance_location_id=EXCLUDED.primary_attendance_location_id,
           base_salary_cents=EXCLUDED.base_salary_cents,overtime_hourly_rate_cents=EXCLUDED.overtime_hourly_rate_cents,
           monthly_paid_leave_days=EXCLUDED.monthly_paid_leave_days,ot_method=EXCLUDED.ot_method,payment_method=EXCLUDED.payment_method,
-          social_security_enabled=EXCLUDED.social_security_enabled,must_change_password_on_first_login=EXCLUDED.must_change_password_on_first_login,
+          bank_name=EXCLUDED.bank_name,bank_account_name=EXCLUDED.bank_account_name,bank_account_number=EXCLUDED.bank_account_number,
+          social_security_enabled=EXCLUDED.social_security_enabled,social_security_section=EXCLUDED.social_security_section,
+          emergency_contact_relation=EXCLUDED.emergency_contact_relation,
+          must_change_password_on_first_login=EXCLUDED.must_change_password_on_first_login,
           salary_effective_date=EXCLUDED.salary_effective_date,salary_change_reason=EXCLUDED.salary_change_reason
-        RETURNING id,username,to_jsonb(users)->>'email' AS email,name,role,status,employee_no;`, [
-        input.id, String(input.username || "").trim().toLowerCase(), passwordHash,
+        RETURNING id,username,email,name,name_th,role,status,employee_no,department,title;`, [
+        input.id, String(input.username || "").trim().toLowerCase(), input.email || null, passwordHash,
         input.name, input.nameTh || null, input.role || "employee", input.status || "active", input.employeeNo || null,
+        input.gender || null, input.birthDate || null, input.nationality || null, input.company || null,
         input.department || null, input.title || null, input.employmentType || "FULL_TIME", input.employmentStartDate || null,
-        input.weeklyOffDays || [0,6], input.primaryAttendanceLocationId || null, cents(input.baseSalaryCents),
+        input.probationEndDate || null, input.weeklyOffDays || [0,6], input.primaryAttendanceLocationId || null, cents(input.baseSalaryCents),
         cents(input.overtimeHourlyRateCents), Number(input.monthlyPaidLeaveDays ?? 1), input.otMethod || "STANDARD",
-        input.paymentMethod || "BANK_TRANSFER", input.socialSecurityEnabled !== false, Boolean(input.mustChangePasswordOnFirstLogin),
+        input.paymentMethod || "BANK_TRANSFER", input.bankName || null, input.bankAccountName || null, input.bankAccountNumber || null,
+        input.socialSecurityEnabled !== false, input.socialSecuritySection || "SECTION_33", input.emergencyContactRelation || null,
+        Boolean(input.mustChangePasswordOnFirstLogin),
         input.salaryEffectiveDate || input.employmentStartDate || null, input.salaryChangeReason || null,
       ]);
       if (existing.rowCount && (existing.rows[0].role !== input.role || existing.rows[0].status !== input.status || passwordHash)) {

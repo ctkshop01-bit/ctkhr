@@ -63,19 +63,19 @@ export default function ApprovalSettings() {
   };
 
   return (
-    <div className="grid gap-4">
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle>{t("admin.approvalSettings.title")}</CardTitle>
-          <CardDescription>{t("admin.approvalSettings.subtitle")}</CardDescription>
+    <div className="grid gap-6">
+      <Card className="border border-slate-200 bg-white shadow-xs">
+        <CardHeader className="pb-3 border-b border-slate-100">
+          <CardTitle className="text-lg font-semibold text-slate-900">{t("admin.approvalSettings.title")}</CardTitle>
+          <CardDescription className="text-sm text-slate-500">{t("admin.approvalSettings.subtitle")}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 pt-0">
-          <div className="grid gap-3 md:grid-cols-3">
+        <CardContent className="grid gap-4 pt-4">
+          <div className="grid gap-4 md:grid-cols-3">
             {reviewerSections.map(section => (
-              <div key={section.key} className="rounded-2xl border border-zinc-900/60 bg-zinc-950/30 p-4">
-                <div className="text-xs text-zinc-500">{t(section.labelKey)}</div>
+              <div key={section.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-slate-300">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">{t(section.labelKey)}</div>
                 <select
-                  className="mt-3 w-full rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-sm text-zinc-100 outline-none transition focus:border-emerald-400"
+                  className="mt-2.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 shadow-2xs outline-none transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                   value={draftSettings[section.settingKey] ?? ""}
                   onChange={e => {
                     const nextValue = e.target.value || null;
@@ -90,19 +90,19 @@ export default function ApprovalSettings() {
                     </option>
                   ))}
                 </select>
-                <div className="mt-3 text-xs text-zinc-500">
+                <div className="mt-3 text-xs text-slate-600">
                   {t("admin.approvalSettings.currentReviewer", {
                     reviewer: getUserName(approvalSettings[section.settingKey]),
                   })}
                 </div>
                 {invalidSections.some(item => item.key === section.key) ? (
-                  <div className="mt-2 text-xs text-amber-300">{t("admin.approvalSettings.invalidConfigured")}</div>
+                  <div className="mt-2.5 text-xs font-medium text-amber-700 bg-amber-50 rounded-lg p-2.5 border border-amber-200">{t("admin.approvalSettings.invalidConfigured")}</div>
                 ) : null}
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-900/60 bg-zinc-950/30 p-4">
-            <div className="text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className={`text-xs font-medium ${saveState === "saved" ? "text-emerald-700" : saveState === "error" ? "text-rose-600" : "text-slate-500"}`}>
               {saveState === "saved"
                 ? t("admin.approvalSettings.saved")
                 : saveState === "error"
@@ -112,6 +112,7 @@ export default function ApprovalSettings() {
             <Button
               type="button"
               disabled={!isDirty || saveState === "saving"}
+              className="min-w-28 bg-blue-600 hover:bg-blue-700 text-white font-medium"
               onClick={async () => {
                 setSaveState("saving");
                 try {
@@ -128,32 +129,32 @@ export default function ApprovalSettings() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle>{t("admin.approvalSettings.logTitle")}</CardTitle>
-          <CardDescription>{t("admin.approvalSettings.logDesc")}</CardDescription>
+      <Card className="border border-slate-200 bg-white shadow-xs">
+        <CardHeader className="pb-3 border-b border-slate-100">
+          <CardTitle className="text-lg font-semibold text-slate-900">{t("admin.approvalSettings.logTitle")}</CardTitle>
+          <CardDescription className="text-sm text-slate-500">{t("admin.approvalSettings.logDesc")}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 pt-0">
+        <CardContent className="grid gap-3 pt-4">
           {recentLogs.length ? (
             recentLogs.map(log => (
-              <div key={log.id} className="rounded-2xl border border-zinc-900/60 bg-zinc-950/30 p-4">
+              <div key={log.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-slate-300">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-sm font-semibold text-zinc-100">
+                  <span className="inline-flex items-center rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 border border-blue-200/60">
                     {t(`admin.approvals.${log.requestType === "attendance" ? "abnormal" : log.requestType}`)}
-                  </div>
-                  <div className="text-xs text-zinc-500">{new Date(log.createdAtISO).toLocaleString()}</div>
+                  </span>
+                  <div className="text-xs text-slate-400 font-mono">{new Date(log.createdAtISO).toLocaleString()}</div>
                 </div>
-                <div className="mt-2 text-xs text-zinc-400">
+                <div className="mt-2.5 text-xs text-slate-700 font-medium">
                   {t("admin.approvalSettings.logLine", {
                     reviewer: getUserName(log.reviewerUserId),
                     decision: log.decision,
                   })}
                 </div>
-                {log.note ? <div className="mt-2 text-xs text-zinc-500">{log.note}</div> : null}
+                {log.note ? <div className="mt-2 rounded-lg bg-white p-2.5 text-xs text-slate-600 border border-slate-200/60">{log.note}</div> : null}
               </div>
             ))
           ) : (
-            <div className="rounded-2xl border border-zinc-900/60 bg-zinc-950/30 p-4 text-sm text-zinc-500">
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-sm text-slate-500">
               {t("admin.approvalSettings.noLogs")}
             </div>
           )}

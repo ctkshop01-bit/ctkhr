@@ -26,6 +26,17 @@ import type { PublicUser, SalaryHistoryItem } from "@/types/domain";
 import { useDbStore } from "@/stores/dbStore";
 import { formatTHBFromCents, toMonthISO } from "@/utils/core";
 import { useT } from "@/i18n/useT";
+import { useI18nStore } from "@/stores/i18nStore";
+import {
+  localizeDepartment,
+  localizePosition,
+  localizeNationality,
+  localizeRelationship,
+  localizeEmploymentType,
+  localizeShiftName,
+  localizeBankName,
+  localizeSalaryReason,
+} from "@/utils/masterDataLocalization";
 
 export type ProfileTabKey = "overview" | "profile" | "salary" | "attendance" | "leaves" | "payslips" | "audit";
 
@@ -50,6 +61,7 @@ export default function EmployeeProfileDrawer({
 }: Props) {
   const db = useDbStore();
   const t = useT();
+  const { lang } = useI18nStore();
   const {
     payrollItems,
     leaveBalances,
@@ -116,13 +128,6 @@ export default function EmployeeProfileDrawer({
     terminated: t("status.terminated"),
   };
 
-  const employmentTypeLabelMap: Record<string, string> = {
-    regular: t("employmentType.regular"),
-    probation: t("employmentType.probation"),
-    temporary: t("employmentType.temporary"),
-    part_time: t("employmentType.part_time"),
-  };
-
   const salaryHistoryList: SalaryHistoryItem[] = user.salaryHistory && user.salaryHistory.length > 0
     ? [...user.salaryHistory].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))
     : [
@@ -132,19 +137,19 @@ export default function EmployeeProfileDrawer({
           baseSalaryCents: user.baseSalaryCents,
           overtimeHourlyRateCents: user.overtimeHourlyRateCents,
           otMethod: user.otMethod || "default",
-          changeReason: "初始入职薪资",
+          changeReason: t("employeeProfile.initialSalary") || "初始入职薪资",
           createdAtISO: user.createdAtISO || new Date().toISOString(),
         },
       ];
 
   const profileTabs = [
-    { key: "overview" as ProfileTabKey, label: "概览", icon: Briefcase },
-    { key: "profile" as ProfileTabKey, label: "主档案明细", icon: UserIcon },
-    { key: "salary" as ProfileTabKey, label: "薪资与变动履历", icon: DollarSign, count: salaryHistoryList.length },
-    { key: "attendance" as ProfileTabKey, label: "考勤排班", icon: Clock },
-    { key: "leaves" as ProfileTabKey, label: "假期档案", icon: Calendar, count: userLeaves.length },
-    { key: "payslips" as ProfileTabKey, label: "薪资单", icon: FileText, count: userPayslips.length },
-    { key: "audit" as ProfileTabKey, label: "安全与审计", icon: Shield },
+    { key: "overview" as ProfileTabKey, label: t("employeeProfile.tabOverview") || "概览", icon: Briefcase },
+    { key: "profile" as ProfileTabKey, label: t("employeeProfile.tabProfile") || "主档案明细", icon: UserIcon },
+    { key: "salary" as ProfileTabKey, label: t("employeeProfile.tabSalary") || "薪资与变动履历", icon: DollarSign, count: salaryHistoryList.length },
+    { key: "attendance" as ProfileTabKey, label: t("employeeProfile.tabAttendance") || "考勤排班", icon: Clock },
+    { key: "leaves" as ProfileTabKey, label: t("employeeProfile.tabLeaves") || "假期档案", icon: Calendar, count: userLeaves.length },
+    { key: "payslips" as ProfileTabKey, label: t("employeeProfile.tabPayslips") || "薪资单", icon: FileText, count: userPayslips.length },
+    { key: "audit" as ProfileTabKey, label: t("employeeProfile.tabAudit") || "安全与审计", icon: Shield },
   ];
 
   return (
@@ -192,11 +197,11 @@ export default function EmployeeProfileDrawer({
                 </div>
 
                 <div className="mt-1.5 flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-                  <span>{user.department || "未分部门"}</span>
+                  <span>{localizeDepartment(user.department, lang) || t("employeeProfile.unassignedDept")}</span>
                   <span>/</span>
-                  <span>{user.title || "未设职位"}</span>
+                  <span>{localizePosition(user.title, lang) || t("employeeProfile.unassignedTitle")}</span>
                   <span className="text-[11px] text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded">
-                    {employmentTypeLabelMap[user.employmentType || "regular"]}
+                    {localizeEmploymentType(user.employmentType, lang)}
                   </span>
                 </div>
               </div>
@@ -211,7 +216,7 @@ export default function EmployeeProfileDrawer({
                 onClick={() => onEdit(user)}
               >
                 <Edit3 className="h-3.5 w-3.5" />
-                编辑主档案
+                {t("employeeProfile.btnEdit")}
               </Button>
               <Button
                 variant="secondary"
@@ -220,7 +225,7 @@ export default function EmployeeProfileDrawer({
                 onClick={() => onAdjustSalary(user)}
               >
                 <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
-                薪资调整
+                {t("employeeProfile.btnAdjustSalary")}
               </Button>
               <Button
                 variant="secondary"
@@ -229,7 +234,7 @@ export default function EmployeeProfileDrawer({
                 onClick={() => onResetPassword(user)}
               >
                 <KeyRound className="h-3.5 w-3.5 text-amber-600" />
-                重置密码
+                {t("employeeProfile.btnResetPassword")}
               </Button>
               {user.status !== "resigned" && user.status !== "terminated" ? (
                 <Button
@@ -239,7 +244,7 @@ export default function EmployeeProfileDrawer({
                   onClick={() => onResign(user)}
                 >
                   <UserMinus className="h-3.5 w-3.5" />
-                  办理离职
+                  {t("employeeProfile.btnResign")}
                 </Button>
               ) : (
                 <Button
@@ -251,7 +256,7 @@ export default function EmployeeProfileDrawer({
                     await loadSharedSnapshot();
                   }}
                 >
-                  重新入职激活
+                  {t("employeeProfile.btnReactivate")}
                 </Button>
               )}
             </div>
@@ -292,44 +297,44 @@ export default function EmployeeProfileDrawer({
             {/* Metric KPI Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-2xs">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">当前基础月薪</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">{t("employeeProfile.kpiBaseSalary")}</span>
                 <span className="mt-1 text-base font-bold text-slate-900 dark:text-slate-100 block tabular-nums">
                   {formatTHBFromCents(user.baseSalaryCents)}
                 </span>
                 <span className="text-[10px] text-slate-400">
                   {user.otMethod === "override" && user.overtimeHourlyRateCents
-                    ? `加班: ${user.overtimeHourlyRateCents / 100}฿/h`
-                    : "加班: 50฿/h"}
+                    ? t("employeeProfile.kpiOtCustom", { rate: user.overtimeHourlyRateCents / 100 })
+                    : t("employeeProfile.kpiOtDefault")}
                 </span>
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-2xs">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">剩余带薪假期</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">{t("employeeProfile.kpiRemainingLeaves")}</span>
                 <span className="mt-1 text-base font-bold text-emerald-600 dark:text-emerald-400 block tabular-nums">
-                  {currentLeaveBalance?.closingBalanceDays ?? user.monthlyPaidLeaveDays ?? 4} 天
+                  {currentLeaveBalance?.closingBalanceDays ?? user.monthlyPaidLeaveDays ?? 4} {t("employeeProfile.daysUnit")}
                 </span>
                 <span className="text-[10px] text-slate-400">
-                  上月结转: {currentLeaveBalance?.carriedDays ?? 0}天
+                  {t("employeeProfile.kpiCarriedDays", { days: currentLeaveBalance?.carriedDays ?? 0 })}
                 </span>
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-2xs">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">官方排班工时</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">{t("employeeProfile.kpiOfficialShift")}</span>
                 <span className="mt-1 text-sm font-bold text-slate-900 dark:text-slate-100 block truncate">
                   {effectiveShift?.startTimeHM}-{effectiveShift?.endTimeHM}
                 </span>
                 <span className="text-[10px] text-slate-400 truncate block">
-                  {effectiveShift?.shiftName || "标准班"}
+                  {localizeShiftName(effectiveShift?.shiftName, lang)}
                 </span>
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-2xs">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">本月考勤出勤</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">{t("employeeProfile.kpiAttendance")}</span>
                 <span className="mt-1 text-base font-bold text-blue-600 dark:text-blue-400 block tabular-nums">
-                  {workedDays} 天
+                  {workedDays} {t("employeeProfile.daysUnit")}
                 </span>
                 <span className="text-[10px] text-slate-400">
-                  迟到: {lateDays} 次 · 缺卡: {missingDays}
+                  {t("employeeProfile.kpiLateCount", { late: lateDays, missing: missingDays })}
                 </span>
               </div>
             </div>
@@ -337,28 +342,28 @@ export default function EmployeeProfileDrawer({
             {/* Quick Contact & Info Card */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
-                联系方式与常用信息
+                {t("employeeProfile.contactTitle")}
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="flex items-center gap-2">
                   <Phone className="h-4 w-4 text-slate-400 flex-shrink-0" />
-                  <span className="text-slate-500">电话：</span>
-                  <span className="font-mono font-medium text-slate-900 dark:text-slate-100">{user.phone || "未登记"}</span>
+                  <span className="text-slate-500">{t("employeeProfile.contactPhone")}</span>
+                  <span className="font-mono font-medium text-slate-900 dark:text-slate-100">{user.phone || t("employeeProfile.unregistered")}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Mail className="h-4 w-4 text-slate-400 flex-shrink-0" />
-                  <span className="text-slate-500">邮箱：</span>
-                  <span className="font-medium text-slate-900 dark:text-slate-100 truncate">{user.email || "未登记"}</span>
+                  <span className="text-slate-500">{t("employeeProfile.contactEmail")}</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100 truncate">{user.email || t("employeeProfile.unregistered")}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Building className="h-4 w-4 text-slate-400 flex-shrink-0" />
-                  <span className="text-slate-500">LINE ID：</span>
-                  <span className="font-medium text-slate-900 dark:text-slate-100">{user.lineId || "未登记"}</span>
+                  <span className="text-slate-500">{t("employeeProfile.contactLineId")}</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">{user.lineId || t("employeeProfile.unregistered")}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-slate-400 flex-shrink-0" />
-                  <span className="text-slate-500">考勤区域：</span>
-                  <span className="font-medium text-slate-900 dark:text-slate-100">{primaryLocation?.name || "默认全区域"}</span>
+                  <span className="text-slate-500">{t("employeeProfile.contactLocation")}</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">{primaryLocation?.name || t("employeeProfile.defaultAllLocations")}</span>
                 </div>
               </div>
             </div>
@@ -368,11 +373,11 @@ export default function EmployeeProfileDrawer({
               <div className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/50 dark:bg-rose-950/20 p-4 space-y-1.5 text-xs text-rose-800 dark:text-rose-300">
                 <div className="font-bold flex items-center gap-1.5 text-rose-900 dark:text-rose-200">
                   <UserMinus className="h-4 w-4 text-rose-600" />
-                  员工离职归档备忘
+                  {t("employeeProfile.resignationNoticeTitle")}
                 </div>
-                <div>最后工作日：<span className="font-mono font-semibold">{user.lastWorkDate || "—"}</span></div>
-                <div>正式离职日期：<span className="font-mono font-semibold">{user.terminationDate || "—"}</span></div>
-                {user.terminationReason && <div>离职原因：{user.terminationReason}</div>}
+                <div>{t("employeeProfile.lastWorkDate")} <span className="font-mono font-semibold">{user.lastWorkDate || "—"}</span></div>
+                <div>{t("employeeProfile.terminationDate")} <span className="font-mono font-semibold">{user.terminationDate || "—"}</span></div>
+                {user.terminationReason && <div>{t("employeeProfile.terminationReason")} {user.terminationReason}</div>}
               </div>
             )}
           </div>
@@ -385,45 +390,45 @@ export default function EmployeeProfileDrawer({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                 <UserIcon className="h-4 w-4 text-blue-600" />
-                个人基础档案
+                {t("employeeProfile.personalInfoTitle")}
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-500 block">员工编号</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.empNo")}</span>
                   <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{user.employeeNo || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">泰文全名</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.nameTh")}</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{user.nameTh || user.name}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">中文姓名</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.nameZh")}</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{user.nameZh || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">英文姓名</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.nameEn")}</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{user.nameEn || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">性别</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.gender")}</span>
                   <span className="text-slate-900 dark:text-slate-100">
-                    {user.gender === "female" ? t("employee.genderFemale") || "女" : user.gender === "other" ? "其他" : t("employee.genderMale") || "男"}
+                    {user.gender === "female" ? t("employee.genderFemale") || "女" : user.gender === "other" ? t("employee.genderOther") || "其他" : t("employee.genderMale") || "男"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">出生日期</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.birthDate")}</span>
                   <span className="font-mono text-slate-900 dark:text-slate-100">{user.birthDate || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">国籍</span>
-                  <span className="text-slate-900 dark:text-slate-100">{user.nationality || "Thai / 泰国"}</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.nationality")}</span>
+                  <span className="text-slate-900 dark:text-slate-100">{localizeNationality(user.nationality, lang)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">个人税号 / 身份证</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.taxId")}</span>
                   <span className="font-mono text-slate-900 dark:text-slate-100">{user.taxId || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">社保卡号</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.ssoNumber")}</span>
                   <span className="font-mono text-slate-900 dark:text-slate-100">{user.socialSecurityNumber || "—"}</span>
                 </div>
               </div>
@@ -433,31 +438,31 @@ export default function EmployeeProfileDrawer({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                 <Briefcase className="h-4 w-4 text-blue-600" />
-                雇佣与组织信息
+                {t("employeeProfile.orgInfoTitle")}
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-500 block">所属公司</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.company")}</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{user.company || "CTHR Holding"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">部门</span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">{user.department || "—"}</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.dept")}</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{localizeDepartment(user.department, lang)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">岗位职位</span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">{user.title || "—"}</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.title")}</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{localizePosition(user.title, lang)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">入职日期</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.startDate")}</span>
                   <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{user.employmentStartDate || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">试用期截止日</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.probationEnd")}</span>
                   <span className="font-mono text-slate-900 dark:text-slate-100">{user.probationEndDate || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">直属上级</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.directReport")}</span>
                   <span className="text-slate-900 dark:text-slate-100">{user.directReportTo || "—"}</span>
                 </div>
               </div>
@@ -467,19 +472,19 @@ export default function EmployeeProfileDrawer({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                 <Phone className="h-4 w-4 text-rose-600" />
-                紧急联系人档案
+                {t("employeeProfile.emergencyTitle")}
               </h3>
               <div className="grid grid-cols-3 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-500 block">联系人姓名</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.emergencyName")}</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{user.emergencyContactName || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">与员工关系</span>
-                  <span className="text-slate-900 dark:text-slate-100">{user.emergencyContactRelation || "—"}</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.emergencyRelation")}</span>
+                  <span className="text-slate-900 dark:text-slate-100">{localizeRelationship(user.emergencyContactRelation, lang)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">紧急电话</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.emergencyPhone")}</span>
                   <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{user.emergencyContactPhone || "—"}</span>
                 </div>
               </div>
@@ -495,75 +500,75 @@ export default function EmployeeProfileDrawer({
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                   <CreditCard className="h-4 w-4 text-blue-600" />
-                  当前薪酬与发放账户
+                  {t("employeeProfile.salaryTitle")}
                 </h3>
                 <Button size="sm" variant="secondary" onClick={() => onAdjustSalary(user)} className="h-7 text-xs">
                   <TrendingUp className="h-3.5 w-3.5 text-emerald-600" />
-                  登记薪资调整
+                  {t("employeeProfile.btnRegisterSalaryAdjust")}
                 </Button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-500 block">基础月薪</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.baseSalary")}</span>
                   <span className="text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                     {formatTHBFromCents(user.baseSalaryCents)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">加班计提标准</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.otCalculation")}</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {user.otMethod === "override" && user.overtimeHourlyRateCents
-                      ? `${user.overtimeHourlyRateCents / 100} ฿/h (自定义)`
-                      : "50 ฿/h (公司统一标准)"}
+                      ? `${user.overtimeHourlyRateCents / 100} ฿/h`
+                      : "50 ฿/h"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">发放方式</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.paymentMethod")}</span>
                   <span className="font-semibold text-slate-900 dark:text-slate-100">
-                    {user.paymentMethod === "cash" ? "现金发放" : "银行转账"}
+                    {user.paymentMethod === "cash" ? t("employeeProfile.paymentCash") : t("employeeProfile.paymentBank")}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">开户银行</span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">{user.bankName || "开泰银行 (KBANK)"}</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.bankName")}</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{localizeBankName(user.bankName, lang)}</span>
                 </div>
               </div>
 
               {user.paymentMethod !== "cash" && (
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-3 text-xs">
                   <div>
-                    <span className="text-slate-500 block">银行户名</span>
+                    <span className="text-slate-500 block">{t("employeeProfile.bankAccountName")}</span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100">{user.bankAccountName || user.name}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">银行账号</span>
-                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{user.bankAccountNumber || "未登记"}</span>
+                    <span className="text-slate-500 block">{t("employeeProfile.bankAccountNumber")}</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{user.bankAccountNumber || t("employeeProfile.unregistered")}</span>
                   </div>
                 </div>
               )}
               {/* Tax & Statutory Deduction Profile */}
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
                 <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-2">
-                  法定社保与个税抵扣配置 (Tax Deductions & Allowances)
+                  {t("employeeProfile.statutoryDeductionsTitle")}
                 </span>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                   <div className="rounded-lg bg-slate-50 dark:bg-slate-800/50 p-2">
-                    <span className="text-slate-500 text-[10px] block">婚姻个税状态</span>
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">{taxProfile?.spouseStatus || "未婚"}</span>
+                    <span className="text-slate-500 text-[10px] block">{t("employeeProfile.taxSpouse")}</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">{taxProfile?.spouseStatus || "single"}</span>
                   </div>
                   <div className="rounded-lg bg-slate-50 dark:bg-slate-800/50 p-2">
-                    <span className="text-slate-500 text-[10px] block">受抚养子女数量</span>
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">{taxProfile?.childrenCount || 0} 人</span>
+                    <span className="text-slate-500 text-[10px] block">{t("employeeProfile.taxChildren")}</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">{taxProfile?.childrenCount || 0} {t("employeeProfile.personsUnit")}</span>
                   </div>
                   <div className="rounded-lg bg-slate-50 dark:bg-slate-800/50 p-2">
-                    <span className="text-slate-500 text-[10px] block">赡养父母数量</span>
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">{taxProfile?.parentsCount || 0} 人</span>
+                    <span className="text-slate-500 text-[10px] block">{t("employeeProfile.taxParents")}</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">{taxProfile?.parentsCount || 0} {t("employeeProfile.personsUnit")}</span>
                   </div>
                   <div className="rounded-lg bg-slate-50 dark:bg-slate-800/50 p-2">
-                    <span className="text-slate-500 text-[10px] block">法定社保 (Section 33)</span>
+                    <span className="text-slate-500 text-[10px] block">{t("employeeProfile.ssoSec33")}</span>
                     <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      {user.socialSecurityEnabled !== false ? "已参保" : "未参保"}
+                      {user.socialSecurityEnabled !== false ? t("employeeProfile.ssoEnrolled") : t("employeeProfile.ssoNotEnrolled")}
                     </span>
                   </div>
                 </div>
@@ -574,18 +579,18 @@ export default function EmployeeProfileDrawer({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                 <History className="h-4 w-4 text-blue-600" />
-                薪资变动历史台账
+                {t("employeeProfile.salaryHistoryTitle")}
               </h3>
 
               <div className="overflow-x-auto">
                 <Table>
                   <thead>
                     <tr>
-                      <Th>生效日期</Th>
-                      <Th className="text-right">基础月薪</Th>
-                      <Th className="text-right">加班标准</Th>
-                      <Th>变动事由</Th>
-                      <Th>记录时间</Th>
+                      <Th>{t("employeeProfile.colEffectiveDate")}</Th>
+                      <Th className="text-right">{t("employeeProfile.colBaseSalary")}</Th>
+                      <Th className="text-right">{t("employeeProfile.colOtRate")}</Th>
+                      <Th>{t("employeeProfile.colReason")}</Th>
+                      <Th>{t("employeeProfile.colRecordTime")}</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -595,7 +600,7 @@ export default function EmployeeProfileDrawer({
                           {item.effectiveDate}
                           {idx === 0 && (
                             <span className="ml-1.5 text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 px-1.5 py-0.5 rounded font-semibold">
-                              当前执行
+                              {t("employeeProfile.currentEffective")}
                             </span>
                           )}
                         </Td>
@@ -608,7 +613,7 @@ export default function EmployeeProfileDrawer({
                             : "50 ฿/h"}
                         </Td>
                         <Td className="text-slate-800 dark:text-slate-200 text-xs font-medium">
-                          {item.changeReason || "薪资调整"}
+                          {localizeSalaryReason(item.changeReason, lang)}
                         </Td>
                         <Td className="text-slate-400 text-[11px] font-mono">
                           {item.createdAtISO ? item.createdAtISO.slice(0, 10) : "—"}
@@ -628,28 +633,28 @@ export default function EmployeeProfileDrawer({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                 <Clock className="h-4 w-4 text-blue-600" />
-                排班与打卡基准
+                {t("employeeProfile.shiftScheduleTitle")}
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-500 block">当前班次</span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">{effectiveShift?.shiftName || "标准班次"}</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.colShiftName")}</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{localizeShiftName(effectiveShift?.shiftName, lang)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">工作时间</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.colWorkHours")}</span>
                   <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
                     {effectiveShift?.startTimeHM} - {effectiveShift?.endTimeHM}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">午休时间</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.colBreakHours")}</span>
                   <span className="font-mono text-slate-700 dark:text-slate-300">
                     {effectiveShift?.breakStartHM || "12:00"} - {effectiveShift?.breakEndHM || "13:00"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">每周公休日</span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">周日</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.colWeeklyOff")}</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{t("employeeProfile.daySunday")}</span>
                 </div>
               </div>
             </div>
@@ -657,17 +662,17 @@ export default function EmployeeProfileDrawer({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                 <Calendar className="h-4 w-4 text-blue-600" />
-                本月出勤明细 (This Month's Attendance)
+                {t("employeeProfile.monthlyAttendanceTitle")}
               </h3>
               <div className="overflow-x-auto max-h-64">
                 <Table>
                   <thead>
                     <tr>
-                      <Th>日期</Th>
-                      <Th>上班打卡</Th>
-                      <Th>下班打卡</Th>
-                      <Th>迟到/早退</Th>
-                      <Th>状态</Th>
+                      <Th>{t("employeeProfile.colDate")}</Th>
+                      <Th>{t("employeeProfile.colClockIn")}</Th>
+                      <Th>{t("employeeProfile.colClockOut")}</Th>
+                      <Th>{t("employeeProfile.colLateEarly")}</Th>
+                      <Th>{t("employeeProfile.colStatus")}</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -683,16 +688,16 @@ export default function EmployeeProfileDrawer({
                           </Td>
                           <Td className="text-xs">
                             {(att.lateMinutes || 0) > 0 && (
-                              <span className="text-rose-600 font-medium mr-1">迟到{att.lateMinutes}m</span>
+                              <span className="text-rose-600 font-medium mr-1">{t("employeeProfile.lateMin", { min: att.lateMinutes })}</span>
                             )}
                             {(att.earlyLeaveMinutes || 0) > 0 && (
-                              <span className="text-amber-600 font-medium">早退{att.earlyLeaveMinutes}m</span>
+                              <span className="text-amber-600 font-medium">{t("employeeProfile.earlyMin", { min: att.earlyLeaveMinutes })}</span>
                             )}
-                            {!(att.lateMinutes || 0) && !(att.earlyLeaveMinutes || 0) && <span className="text-slate-400">正常</span>}
+                            {!(att.lateMinutes || 0) && !(att.earlyLeaveMinutes || 0) && <span className="text-slate-400">{t("employeeProfile.normal")}</span>}
                           </Td>
                           <Td>
                             <Badge tone={att.status === "normal" ? "good" : att.status === "missing" ? "danger" : "neutral"}>
-                              {att.status === "normal" ? "正常" : att.status === "late" ? "迟到" : att.status === "early_leave" ? "早退" : att.status === "missing" ? "缺卡" : att.status}
+                              {att.status === "normal" ? t("status.normal") || "正常" : att.status === "late" ? t("status.late") || "迟到" : att.status === "early_leave" ? t("status.earlyLeave") || "早退" : att.status === "missing" ? t("status.missing") || "缺卡" : att.status}
                             </Badge>
                           </Td>
                         </Tr>
@@ -700,7 +705,7 @@ export default function EmployeeProfileDrawer({
                     ) : (
                       <Tr>
                         <Td colSpan={5} className="text-center text-slate-400 py-6">
-                          本月暂无考勤打卡记录
+                          {t("employeeProfile.noAttendanceRecords")}
                         </Td>
                       </Tr>
                     )}
@@ -716,38 +721,38 @@ export default function EmployeeProfileDrawer({
           <div className="space-y-4 pt-1">
             <div className="grid grid-cols-3 gap-3">
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-                <span className="text-[11px] text-slate-500 block">本月期末额度</span>
+                <span className="text-[11px] text-slate-500 block">{t("employeeProfile.closingBalance")}</span>
                 <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {currentLeaveBalance?.closingBalanceDays ?? 4} 天
+                  {currentLeaveBalance?.closingBalanceDays ?? 4} {t("employeeProfile.daysUnit")}
                 </span>
               </div>
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-                <span className="text-[11px] text-slate-500 block">上月结转天数</span>
+                <span className="text-[11px] text-slate-500 block">{t("employeeProfile.carriedDays")}</span>
                 <span className="text-lg font-bold text-slate-700 dark:text-slate-300 tabular-nums">
-                  {currentLeaveBalance?.carriedDays ?? 0} 天
+                  {currentLeaveBalance?.carriedDays ?? 0} {t("employeeProfile.daysUnit")}
                 </span>
               </div>
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-                <span className="text-[11px] text-slate-500 block">本月已请天数</span>
+                <span className="text-[11px] text-slate-500 block">{t("employeeProfile.usedDays")}</span>
                 <span className="text-lg font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                  {currentLeaveBalance?.usedPaidDays ?? 0} 天
+                  {currentLeaveBalance?.usedPaidDays ?? 0} {t("employeeProfile.daysUnit")}
                 </span>
               </div>
             </div>
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
-                请假申请历史
+                {t("employeeProfile.leaveHistoryTitle")}
               </h3>
               <div className="overflow-x-auto">
                 <Table>
                   <thead>
                     <tr>
-                      <Th>类型</Th>
-                      <Th>开始时间</Th>
-                      <Th>结束时间</Th>
-                      <Th>时长</Th>
-                      <Th>审批状态</Th>
+                      <Th>{t("employeeProfile.colLeaveType")}</Th>
+                      <Th>{t("employeeProfile.colStartTime")}</Th>
+                      <Th>{t("employeeProfile.colEndTime")}</Th>
+                      <Th>{t("employeeProfile.colDuration")}</Th>
+                      <Th>{t("employeeProfile.colApprovalStatus")}</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -757,10 +762,10 @@ export default function EmployeeProfileDrawer({
                           <Td className="font-medium text-slate-900 dark:text-slate-100">{leave.leaveType}</Td>
                           <Td className="font-mono text-xs">{leave.startISO.slice(0, 16).replace("T", " ")}</Td>
                           <Td className="font-mono text-xs">{leave.endISO.slice(0, 16).replace("T", " ")}</Td>
-                          <Td className="text-xs font-medium">{leave.hours || 8} 小时</Td>
+                          <Td className="text-xs font-medium">{leave.hours || 8} h</Td>
                           <Td>
                             <Badge tone={leave.status === "approved" ? "good" : leave.status === "rejected" ? "danger" : "warn"}>
-                              {leave.status === "approved" ? "已批准" : leave.status === "rejected" ? "已驳回" : "审批中"}
+                              {leave.status === "approved" ? t("employeeProfile.statusApproved") : leave.status === "rejected" ? t("employeeProfile.statusRejected") : t("employeeProfile.statusPending")}
                             </Badge>
                           </Td>
                         </Tr>
@@ -768,7 +773,7 @@ export default function EmployeeProfileDrawer({
                     ) : (
                       <Tr>
                         <Td colSpan={5} className="text-center text-slate-400 py-6">
-                          暂无请假申请记录
+                          {t("employeeProfile.noLeaveRecords")}
                         </Td>
                       </Tr>
                     )}
@@ -784,19 +789,19 @@ export default function EmployeeProfileDrawer({
           <div className="space-y-4 pt-1">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
-                已生成工资单历史
+                {t("employeeProfile.payslipHistoryTitle")}
               </h3>
 
               <div className="overflow-x-auto">
                 <Table>
                   <thead>
                     <tr>
-                      <Th>月份</Th>
-                      <Th className="text-right">基础工资</Th>
-                      <Th className="text-right">加班费</Th>
-                      <Th className="text-right">法定扣款</Th>
-                      <Th className="text-right">实发净薪</Th>
-                      <Th>状态</Th>
+                      <Th>{t("employeeProfile.colMonth")}</Th>
+                      <Th className="text-right">{t("employeeProfile.colBaseSalary")}</Th>
+                      <Th className="text-right">{t("employeeProfile.colOtRate")}</Th>
+                      <Th className="text-right">{t("employeeProfile.colStatutoryDeductions")}</Th>
+                      <Th className="text-right">{t("employeeProfile.colNetPay")}</Th>
+                      <Th>{t("employeeProfile.colApprovalStatus")}</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -820,7 +825,7 @@ export default function EmployeeProfileDrawer({
                           </Td>
                           <Td>
                             <Badge tone={pay.status === "PAID" ? "good" : pay.isLocked ? "warn" : "neutral"}>
-                              {pay.status === "PAID" ? "已发放" : pay.isLocked ? "已归档锁定" : "草稿"}
+                              {pay.status === "PAID" ? t("employeeProfile.statusPaid") : pay.isLocked ? t("employeeProfile.statusLocked") : t("employeeProfile.statusDraft")}
                             </Badge>
                           </Td>
                         </Tr>
@@ -828,7 +833,7 @@ export default function EmployeeProfileDrawer({
                     ) : (
                       <Tr>
                         <Td colSpan={6} className="text-center text-slate-400 py-6">
-                          暂无历史工资单记录
+                          {t("employeeProfile.noPayslips")}
                         </Td>
                       </Tr>
                     )}
@@ -845,21 +850,21 @@ export default function EmployeeProfileDrawer({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                 <Shield className="h-4 w-4 text-blue-600" />
-                账号安全概况
+                {t("employeeProfile.securityTitle")}
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-500 block">登录用户名</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.username")}</span>
                   <span className="font-mono font-bold text-slate-900 dark:text-slate-100">@{user.username}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">连续登录失败</span>
-                  <span className="font-mono text-slate-900 dark:text-slate-100">{user.failedLoginCount || 0} 次</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.failedLogins")}</span>
+                  <span className="font-mono text-slate-900 dark:text-slate-100">{user.failedLoginCount || 0}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">账号锁定状态</span>
+                  <span className="text-slate-500 block">{t("employeeProfile.lockStatus")}</span>
                   <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                    {user.lockedUntilISO ? `锁定至 ${user.lockedUntilISO.slice(11, 16)}` : "正常未锁定"}
+                    {user.lockedUntilISO ? t("employeeProfile.lockUntil", { time: user.lockedUntilISO.slice(11, 16) }) : t("employeeProfile.unlocked")}
                   </span>
                 </div>
               </div>
@@ -868,16 +873,16 @@ export default function EmployeeProfileDrawer({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
                 <History className="h-4 w-4 text-blue-600" />
-                员工专属审计追踪日志
+                {t("employeeProfile.auditTitle")}
               </h3>
               <div className="overflow-x-auto max-h-64">
                 <Table>
                   <thead>
                     <tr>
-                      <Th>时间</Th>
-                      <Th>操作动作</Th>
-                      <Th>执行人</Th>
-                      <Th>详情说明</Th>
+                      <Th>{t("employeeProfile.colRecordTime")}</Th>
+                      <Th>{t("employeeProfile.colAction")}</Th>
+                      <Th>{t("employeeProfile.colActor")}</Th>
+                      <Th>{t("employeeProfile.colDetails")}</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -901,7 +906,7 @@ export default function EmployeeProfileDrawer({
                     ) : (
                       <Tr>
                         <Td colSpan={4} className="text-center text-slate-400 py-6">
-                          暂无审计日志记录
+                          {t("employeeProfile.noAuditLogs")}
                         </Td>
                       </Tr>
                     )}

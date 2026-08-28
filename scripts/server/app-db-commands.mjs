@@ -1129,41 +1129,49 @@ function appendNotificationForActiveEmployees(db, notificationFactory) {
 }
 
 function getPerformanceSettings(db) {
-  return db.performanceSettings ?? {
-    enabled: true,
-    scoreBase: 100,
-    kpiBaseDefaultCents: 100000,
-    fullAttendanceBonus: 10,
-    kpiRateRules: [
+  const ps = db?.performanceSettings || {};
+  const defaultTaskRules = {
+    allCompletedBonus: 2,
+    unfinishedTier1Penalty: -1,
+    unfinishedTier2Penalty: -3,
+    unfinishedTier3Penalty: -5,
+    afterClockOutPenalty: -1,
+    returnPenalty: -2,
+    multiReturnExtraPenalty: -2,
+  };
+  const defaultAttendanceRules = {
+    latePenalty: -2,
+    seriousLatePenalty: -4,
+    earlyLeavePenalty: -2,
+    seriousEarlyLeavePenalty: -4,
+    missingPunchPenalty: -3,
+  };
+  const defaultWarningRules = {
+    lateThreshold: 3,
+    earlyLeaveThreshold: 3,
+    taskUnfinishedThreshold: 3,
+    secondWarningPenalty: -5,
+    thirdWarningPenalty: -10,
+  };
+  const tr = ps.taskRules && typeof ps.taskRules === "object" && !Array.isArray(ps.taskRules) ? ps.taskRules : {};
+  const ar = ps.attendanceRules && typeof ps.attendanceRules === "object" && !Array.isArray(ps.attendanceRules) ? ps.attendanceRules : {};
+  const wr = ps.warningRules && typeof ps.warningRules === "object" && !Array.isArray(ps.warningRules) ? ps.warningRules : {};
+  return {
+    enabled: ps.enabled !== false,
+    scoreBase: Number(ps.scoreBase ?? 100),
+    kpiBaseDefaultCents: Number(ps.kpiBaseDefaultCents ?? 100000),
+    fullAttendanceBonus: Number(ps.fullAttendanceBonus ?? 10),
+    kpiRateRules: Array.isArray(ps.kpiRateRules) && ps.kpiRateRules.length ? ps.kpiRateRules : [
       { minScore: 95, rate: 1 },
       { minScore: 90, rate: 0.9 },
       { minScore: 80, rate: 0.8 },
       { minScore: 70, rate: 0.6 },
       { minScore: 0, rate: 0.5 },
     ],
-    taskRules: {
-      allCompletedBonus: 2,
-      unfinishedTier1Penalty: -1,
-      unfinishedTier2Penalty: -3,
-      unfinishedTier3Penalty: -5,
-      afterClockOutPenalty: -1,
-      returnPenalty: -2,
-      multiReturnExtraPenalty: -2,
-    },
-    attendanceRules: {
-      latePenalty: -2,
-      seriousLatePenalty: -4,
-      earlyLeavePenalty: -2,
-      seriousEarlyLeavePenalty: -4,
-      missingPunchPenalty: -3,
-    },
-    warningRules: {
-      lateThreshold: 3,
-      earlyLeaveThreshold: 3,
-      taskUnfinishedThreshold: 3,
-      secondWarningPenalty: -5,
-      thirdWarningPenalty: -10,
-    },
+    taskRules: { ...defaultTaskRules, ...tr },
+    attendanceRules: { ...defaultAttendanceRules, ...ar },
+    warningRules: { ...defaultWarningRules, ...wr },
+    updatedAtISO: ps.updatedAtISO || new Date().toISOString(),
   };
 }
 
@@ -1633,6 +1641,32 @@ const SELF_SERVICE_COMMANDS = new Set([
   "acknowledgeHandbook",
 ]);
 
+const ACCOUNTANT_ALLOWED_COMMANDS = new Set([
+  "generatePayroll",
+  "recalculatePayroll",
+  "reviewPayroll",
+  "approvePayroll",
+  "lockPayroll",
+  "unlockPayroll",
+  "payPayroll",
+  "updatePayrollItem",
+  "addPayrollLineItem",
+  "updatePayrollLineItem",
+  "deletePayrollLineItem",
+  "cashOutUnusedLeave",
+  "updatePayrollAttendancePolicy",
+  "upsertDeductionRule",
+  "deleteDeductionRule",
+  "upsertSocialSecurityPolicy",
+  "deleteSocialSecurityPolicy",
+  "upsertEmployeeTaxProfile",
+  "upsertThailandTaxPolicy",
+  "deleteThailandTaxPolicy",
+  "batchIssuePayslips",
+  "voidPayslip",
+  ...SELF_SERVICE_COMMANDS,
+]);
+
 const OWNER_ONLY_COMMANDS = new Set([
   "upsertAdminAccount",
   "setPrivilegedAccountStatus",
@@ -1681,16 +1715,19 @@ export async function applySharedCommand(db, command, sessionContext = null) {
   if (!sessionContext) {
     return denyWithAudit(db, sessionContext, command, "Unauthorized: Valid session required", "UNAUTHORIZED");
   }
-  if (!["owner", "admin", "employee", "manager"].includes(sessionContext.role)) {
+  if (!["owner", "admin", "accountant", "employee", "manager"].includes(sessionContext.role)) {
     return denyWithAudit(db, sessionContext, command, "Forbidden: Unrecognized role", "UNKNOWN_ROLE");
   }
   if (OWNER_ONLY_COMMANDS.has(command?.type) && sessionContext.role !== "owner") {
     return denyWithAudit(db, sessionContext, command, "Forbidden: Owner privileges required", "OWNER_REQUIRED");
   }
+  if (sessionContext.role === "accountant" && !ACCOUNTANT_ALLOWED_COMMANDS.has(command?.type)) {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Accountant privileges insufficient", "ACCOUNTANT_FORBIDDEN");
+  }
   if (isSelfServiceRole(sessionContext.role) && !SELF_SERVICE_COMMANDS.has(command?.type)) {
     return denyWithAudit(db, sessionContext, command, "Forbidden: Admin privileges required", "ADMIN_REQUIRED");
   }
-  if (!["owner", "admin"].includes(sessionContext.role) && ADMIN_ONLY_COMMANDS.has(command?.type)) {
+  if (!["owner", "admin"].includes(sessionContext.role) && sessionContext.role !== "accountant" && ADMIN_ONLY_COMMANDS.has(command?.type)) {
     return denyWithAudit(db, sessionContext, command, "Forbidden: Admin privileges required", "ADMIN_REQUIRED");
   }
 
@@ -1700,12 +1737,12 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     if (command?.type === "upsertEmployee" && command?.payload?.role && command.payload.role !== "employee") {
       return denyWithAudit(db, sessionContext, command, "Forbidden: Admin cannot create or promote privileged accounts", "SELF_ESCALATION_BLOCKED");
     }
-    if (targetUser && ["owner", "admin"].includes(targetUser.role) && ["upsertEmployee", "setUserStatus", "terminateEmployee", "resetEmployeePassword"].includes(command?.type)) {
+    if (targetUser && ["owner", "admin", "accountant"].includes(targetUser.role) && ["upsertEmployee", "setUserStatus", "terminateEmployee", "resetEmployeePassword"].includes(command?.type)) {
       return denyWithAudit(db, sessionContext, command, "Forbidden: Owner privileges required for privileged accounts", "OWNER_REQUIRED");
     }
   }
-  if (sessionContext.role === "owner" && targetUser && ["owner", "admin"].includes(targetUser.role) && ["upsertEmployee", "setUserStatus", "terminateEmployee", "resetEmployeePassword"].includes(command?.type)) {
-    return denyWithAudit(db, sessionContext, command, "Forbidden: Use the privileged account command for OWNER or ADMIN targets", "PRIVILEGED_ACCOUNT_COMMAND_REQUIRED");
+  if (sessionContext.role === "owner" && targetUser && ["owner", "admin", "accountant"].includes(targetUser.role) && ["upsertEmployee", "setUserStatus", "terminateEmployee", "resetEmployeePassword"].includes(command?.type)) {
+    return denyWithAudit(db, sessionContext, command, "Forbidden: Use the privileged account command for OWNER, ADMIN, or ACCOUNTANT targets", "PRIVILEGED_ACCOUNT_COMMAND_REQUIRED");
   }
   if (command?.type === "upsertEmployee" && command?.payload?.role && command.payload.role !== "employee") {
     return denyWithAudit(db, sessionContext, command, "Forbidden: Employee command cannot create privileged roles", "PRIVILEGED_ROLE_COMMAND_REQUIRED");
@@ -1715,8 +1752,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "upsertAdminAccount": {
       const input = command.payload || {};
       const existing = input.id ? db.users.find(user => user.id === input.id) : null;
-      if (existing?.role === "owner" || (input.role && input.role !== "admin")) {
-        return denyWithAudit(db, sessionContext, command, "Forbidden: This command manages ADMIN accounts only", "OWNER_ACCOUNT_PROTECTED");
+      if (existing?.role === "owner" || (input.role && !["admin", "accountant"].includes(input.role))) {
+        return denyWithAudit(db, sessionContext, command, "Forbidden: This command manages ADMIN or ACCOUNTANT accounts only", "OWNER_ACCOUNT_PROTECTED");
       }
       const username = (input.username || "").trim();
       if (!username || (!existing && !input.password)) {
@@ -1729,12 +1766,13 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         return { ok: false, message: "用户名已被使用", code: "USERNAME_TAKEN" };
       }
       const passwordHash = input.password ? await hashPasswordArgon2(input.password) : existing.passwordHash;
+      const targetRole = input.role && ["admin", "accountant"].includes(input.role) ? input.role : (existing?.role || "admin");
       const account = {
         ...(existing || {}),
-        id: existing?.id || createId("usr_admin"),
+        id: existing?.id || createId(targetRole === "accountant" ? "usr_acct" : "usr_admin"),
         username,
         name: input.name?.trim() || existing?.name || username,
-        role: "admin",
+        role: targetRole,
         status: input.status || existing?.status || "active",
         passwordHash,
         createdAtISO: existing?.createdAtISO || nowISO(),
@@ -1762,7 +1800,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "setPrivilegedAccountStatus": {
       const { userId, status } = command.payload || {};
       const target = db.users.find(user => user.id === userId);
-      if (!target || !["owner", "admin"].includes(target.role)) {
+      if (!target || !["owner", "admin", "accountant"].includes(target.role)) {
         return { ok: false, message: "未找到最高权限账号", code: "ACCOUNT_NOT_FOUND" };
       }
       if (wouldRemoveLastActiveOwner(db, target, target.role, status)) {
@@ -1780,7 +1818,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "changePrivilegedAccountRole": {
       const { userId, role } = command.payload || {};
       const target = db.users.find(user => user.id === userId);
-      if (!target || !["owner", "admin"].includes(target.role) || !["owner", "admin"].includes(role)) {
+      if (!target || !["owner", "admin", "accountant"].includes(target.role) || !["owner", "admin", "accountant"].includes(role)) {
         return { ok: false, message: "无效的最高权限角色变更", code: "INVALID_ROLE_CHANGE" };
       }
       if (wouldRemoveLastActiveOwner(db, target, role, target.status)) {
@@ -1797,7 +1835,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     case "resetPrivilegedAccountPassword": {
       const { userId, newPassword } = command.payload || {};
       const target = db.users.find(user => user.id === userId);
-      if (!target || !["owner", "admin"].includes(target.role)) {
+      if (!target || !["owner", "admin", "accountant"].includes(target.role)) {
         return { ok: false, message: "未找到最高权限账号", code: "ACCOUNT_NOT_FOUND" };
       }
       if (!newPassword || newPassword.length < 12) {
@@ -3267,10 +3305,24 @@ export async function applySharedCommand(db, command, sessionContext = null) {
           overtimePayCents,
           deductionsCents,
           netPayCents,
+          paymentDate: patch.paymentDate !== undefined ? (patch.paymentDate || null) : item.paymentDate,
           isLocked: typeof patch.isLocked === "boolean" ? patch.isLocked : item.isLocked,
           lockReason: patch.lockReason !== undefined ? patch.lockReason : item.lockReason,
         };
       });
+
+      if (patch.paymentDate !== undefined && patch.paymentDate !== (targetItem?.paymentDate || null)) {
+        addAuditLog(nextDb, {
+          actorUserId: sessionContext.userId,
+          actorRole: sessionContext.role,
+          action: targetItem?.paymentDate ? "payment_date_changed" : "payment_date_set",
+          entityType: "payrollItem",
+          entityId: id,
+          employeeId: targetItem?.userId,
+          before: { paymentDate: targetItem?.paymentDate || null },
+          after: { paymentDate: patch.paymentDate || null, employeeId: targetItem?.userId, payrollItemId: id },
+        });
+      }
 
       addAuditLog(nextDb, {
         actorUserId: sessionContext.userId,
@@ -3278,7 +3330,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         action: "update_payroll_item",
         entityType: "payrollItem",
         entityId: id,
-        before: targetItem ? { baseSalaryCents: targetItem.baseSalaryCents, overtimePayCents: targetItem.overtimePayCents, deductionsCents: targetItem.deductionsCents, netPayCents: targetItem.netPayCents } : null,
+        before: targetItem ? { baseSalaryCents: targetItem.baseSalaryCents, overtimePayCents: targetItem.overtimePayCents, deductionsCents: targetItem.deductionsCents, netPayCents: targetItem.netPayCents, paymentDate: targetItem.paymentDate || null } : null,
         after: patch,
       });
 
@@ -5075,7 +5127,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
     }
 
     case "batchIssuePayslips": {
-      const { monthISO, companySnapshot } = command.payload || {};
+      const { monthISO, defaultPaymentDate, companySnapshot } = command.payload || {};
       if (!monthISO) {
         return { ok: false, message: "monthISO is required" };
       }
@@ -5107,6 +5159,8 @@ export async function applySharedCommand(db, command, sessionContext = null) {
         const lines = item.lineItems || [];
         const earnings = lines.filter(l => l.category === "EARNING" || l.category === "ALLOWANCE" || l.category === "earnings");
         const deductions = lines.filter(l => l.category === "DEDUCTION" || l.category === "deductions");
+
+        const effectivePaymentDate = item.paymentDate || defaultPaymentDate || null;
 
         const effectiveCompanySnapshot = companySnapshot || {
           name: nextDb.companyProfile?.companyNameZh || "CTHR 科技（泰国）有限公司",
@@ -5185,6 +5239,7 @@ export async function applySharedCommand(db, command, sessionContext = null) {
           taxPolicySnapshot: item.taxPolicySnapshot,
           taxCalculationSnapshot: item.taxCalculationSnapshot,
           isOfficial: true,
+          paymentDate: effectivePaymentDate,
           issuedAtISO: nowISO(),
           createdAtISO: nowISO(),
         };

@@ -40,7 +40,7 @@ function logDiagnosticEvent(eventType, details = {}) {
   const prefix = `[PG_POOL_DIAGNOSTIC] [${event.event}]`;
   if (eventType === "error" || details.isError) {
     console.error(prefix, JSON.stringify(event));
-  } else {
+  } else if (process.env.DEBUG_PG_POOL === "true" || process.env.VERBOSE_LOGS === "true") {
     console.log(prefix, JSON.stringify(event));
   }
 }

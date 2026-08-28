@@ -86,8 +86,6 @@ export default function PrintPayslip() {
     }
   }, [payslip, isPrinted]);
 
-  const isZh = globalLang === "zh";
-
   if (!token) {
     return null;
   }
@@ -103,9 +101,7 @@ export default function PrintPayslip() {
             {t("payslip.accessDenied")}
           </h2>
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            {isZh
-              ? "您无权查看其他员工的工资单。请使用被授权的账号登录。"
-              : "คุณไม่มีสิทธิ์เข้าถึงสลิปเงินเดือนของพนักงานท่านอื่น โปรดเข้าสู่ระบบด้วยบัญชีที่ถูกต้อง"}
+            {t("payslip.accessDeniedDesc")}
           </p>
           <div className="mt-6">
             <Button variant="primary" onClick={() => navigate(role === "owner" || role === "admin" ? "/admin/payroll" : "/app/payslip")}>
@@ -126,12 +122,10 @@ export default function PrintPayslip() {
             <AlertCircle className="h-8 w-8" />
           </div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            {isZh ? "未找到工资单记录" : "ไม่พบข้อมูลสลิปเงินเดือน"}
+            {t("payslip.notFoundTitle")}
           </h2>
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            {isZh
-              ? "该月份工资单可能尚未核算或已删除。"
-              : "สลิปเงินเดือนงวดนี้อาจยังไม่ได้คำนวณหรือถูกลบออก"}
+            {t("payslip.notFoundDesc")}
           </p>
           <div className="mt-6">
             <Button variant="primary" onClick={() => navigate(role === "owner" || role === "admin" ? "/admin/payroll" : "/app/payslip")}>

@@ -225,33 +225,37 @@ export default function AdminCompanyProfile() {
               )}
               <div className="space-y-0.5">
                 <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  {isZh
+                  {globalLang === "zh"
                     ? (previewSnapshot.name || "CTHR 科技（泰国）有限公司")
+                    : globalLang === "en"
+                    ? (previewSnapshot.nameEn || previewSnapshot.name || "CTHR Technology (Thailand) Co., Ltd.")
                     : (previewSnapshot.nameTh || "บริษัท ซีทีเอชอาร์ เทคโนโลยี (ประเทศไทย) จำกัด")}
                 </h2>
-                {isZh && previewSnapshot.nameTh && (
+                {globalLang === "zh" && previewSnapshot.nameTh && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 font-normal">
                     {previewSnapshot.nameTh}
                   </p>
                 )}
-                {!isZh && previewSnapshot.nameEn && (
+                {globalLang !== "zh" && previewSnapshot.nameEn && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 font-normal">
                     {previewSnapshot.nameEn}
                   </p>
                 )}
                 <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                  <span>{isZh ? "分支/网点: " : "สาขา: "}</span>
+                  <span>{globalLang === "zh" ? "分支/网点: " : globalLang === "en" ? "Branch: " : "สาขา: "}</span>
                   <span className="font-medium">
-                    {isZh
+                    {globalLang === "zh"
                       ? (previewSnapshot.branchName || "曼谷总部")
+                      : globalLang === "en"
+                      ? (previewSnapshot.branchName || "Headquarters")
                       : (previewSnapshot.branchNameTh || previewSnapshot.branchName || "สำนักงานใหญ่")}
                     {previewSnapshot.branchNumber ? ` (${previewSnapshot.branchNumber})` : ""}
                   </span>
-                  <span> · {isZh ? "税号: " : "เลขประจำตัวผู้เสียภาษี: "}</span>
+                  <span> · {globalLang === "zh" ? "税号: " : globalLang === "en" ? "Tax ID: " : "เลขประจำตัวผู้เสียภาษี: "}</span>
                   <span className="font-medium tabular-nums">{previewSnapshot.taxId || "0105565012345"}</span>
                   {previewSnapshot.socialSecurityEmployerNumber && (
                     <>
-                      <span> · {isZh ? "社保单位号: " : "เลข สปส. นายจ้าง: "}</span>
+                      <span> · {globalLang === "zh" ? "社保单位号: " : globalLang === "en" ? "SSO No: " : "เลข สปส. นายจ้าง: "}</span>
                       <span className="font-medium tabular-nums">{previewSnapshot.socialSecurityEmployerNumber}</span>
                     </>
                   )}
