@@ -5,17 +5,26 @@
  * Runs against the isolated 0% traffic candidate revision tag URL before traffic promotion.
  */
 
+import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 
 const args = process.argv.slice(2);
+const explicitUrl = args.find((a) => a.startsWith("--url="))?.split("=")[1];
 const tagArg = args.find((a) => a.startsWith("--tag="))?.split("=")[1] || "candidate";
 const serviceArg = args.find((a) => a.startsWith("--service="))?.split("=")[1] || "ctkhr";
 const regionArg = args.find((a) => a.startsWith("--region="))?.split("=")[1] || "asia-southeast1";
 const projectArg = args.find((a) => a.startsWith("--project="))?.split("=")[1] || "gen-lang-client-0633734611";
 
-// Cloud Run tagged revision URL pattern
-const candidateUrl = `https://${tagArg}---${serviceArg}-633734611.${regionArg}.run.app`;
+let fileUrl = null;
+if (fs.existsSync("/workspace/candidate_url.txt")) {
+  try {
+    fileUrl = fs.readFileSync("/workspace/candidate_url.txt", "utf8").trim();
+  } catch {}
+}
+
+// Cloud Run candidate revision URL
+const candidateUrl = explicitUrl || fileUrl || `https://${tagArg}---${serviceArg}-633734611.${regionArg}.run.app`;
 
 console.log("==================================================");
 console.log("CTHR SAFE RELEASE PIPELINE - CANDIDATE VERIFICATION");
