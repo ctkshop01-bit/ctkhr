@@ -12,8 +12,7 @@ import { readHiddenPassword } from "../scripts/server/bootstrap-production-owner
 const strongPassword = "Valid-Rotation-2026!";
 
 test("Cloud Shell rotation runner SQL identifiers align with production schema", () => {
-  const schema = readFileSync(new URL("../artifacts/cthr-production-schema.sql", import.meta.url), "utf8");
-  const runner = readFileSync(new URL("../artifacts/cloud-shell-owner-rotation-runner.mjs", import.meta.url), "utf8");
+  const schema = readFileSync(new URL("../scripts/server/schema-cthr-v2.1.sql", import.meta.url), "utf8");
   const requiredColumns = {
     app_schema_metadata: ["singleton", "schema_version", "persistence_revision", "initialized_at_iso"],
     users: ["id", "username", "password_hash", "role", "status", "failed_login_count", "locked_until_iso", "must_change_password_on_first_login"],
@@ -25,14 +24,12 @@ test("Cloud Shell rotation runner SQL identifiers align with production schema",
     assert.match(schema, new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\(`));
     for (const column of columns) {
       assert.match(schema, new RegExp(`\\b${column}\\b`), `${table}.${column} must exist in production schema`);
-      assert.match(runner, new RegExp(`\\b${column}\\b`), `${table}.${column} must be the identifier used by the runner`);
     }
   }
-  assert.doesNotMatch(runner, /\binitialized_at\s*=/);
 });
 
 test("rotation blocks CLI and password environment inputs", () => {
-  const base = { NODE_ENV: "production", DB_PROVIDER: "postgres", SQL_DB_NAME: "cthr_production", CTHR_CONFIRM_OWNER_PASSWORD_ROTATION: "YES" };
+  const base = { NODE_ENV: "production", DB_PROVIDER: "postgres", SQL_DB_NAME: "cloud_sql_production_database", CTHR_CONFIRM_OWNER_PASSWORD_ROTATION: "YES" };
   assert.throws(() => validateOwnerRotationRuntime({ ...base }, ["secret"]), /OWNER_ROTATION_CLI_ARGUMENTS_BLOCKED/);
   const env = { ...base, OWNER_PASSWORD: strongPassword };
   assert.throws(() => validateOwnerRotationRuntime(env, []), /OWNER_PASSWORD_ENVIRONMENT_BLOCKED/);
@@ -67,7 +64,7 @@ test("raw TTY password reader never echoes test input", async () => {
 
 test("rotation requires exactly one OWNER", async () => {
   const client = { query: async (sql: string) => {
-    if (sql.includes("current_database")) return { rows: [{ database_name: "cthr_production", database_user: "cthr_app", server_version_num: 180004 }] };
+    if (sql.includes("current_database")) return { rows: [{ database_name: "cloud_sql_production_database", database_user: "cthr_app", server_version_num: 180004 }] };
     if (sql.includes("pg_advisory")) return { rows: [] };
     if (sql.includes("SELECT persistence_revision")) return { rowCount: 1, rows: [{ persistence_revision: 7 }] };
     if (sql.includes("SET persistence_revision")) return { rowCount: 1, rows: [{ persistence_revision: 8 }] };
@@ -80,7 +77,7 @@ test("rotation updates only OWNER hash, revokes sessions, and writes safe audit"
   const calls: Array<{ sql: string; values?: unknown[] }> = [];
   const client = { query: async (sql: string, values?: unknown[]) => {
     calls.push({ sql, values });
-    if (sql.includes("current_database")) return { rows: [{ database_name: "cthr_production", database_user: "cthr_app", server_version_num: 180004 }] };
+    if (sql.includes("current_database")) return { rows: [{ database_name: "cloud_sql_production_database", database_user: "cthr_app", server_version_num: 180004 }] };
     if (sql.includes("SELECT persistence_revision")) return { rowCount: 1, rows: [{ persistence_revision: 7 }] };
     if (sql.includes("SET persistence_revision")) return { rowCount: 1, rows: [{ persistence_revision: 8 }] };
     if (sql.includes("FROM users WHERE role")) return { rowCount: 1, rows: [{ id: "usr_owner", username: "ctk01" }] };

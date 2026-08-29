@@ -1,6 +1,6 @@
 -- ============================================================
 -- CTHR V2.1 — COMPLETE PRODUCTION POSTGRESQL RELATIONAL SCHEMA
--- Database: cthr_production | Schema: public
+-- Database: cloud_sql_production_database | Schema: public
 -- Target: PostgreSQL 18.4 (also compatible with supported PostgreSQL 16+ deployments)
 -- Timezone Standard: Asia/Bangkok
 -- Financial Precision: BIGINT *_cents Standard across all monetary fields

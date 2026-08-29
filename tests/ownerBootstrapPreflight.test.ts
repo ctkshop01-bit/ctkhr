@@ -15,7 +15,7 @@ import {
 const runtime = {
   NODE_ENV: "production",
   DB_PROVIDER: "postgres",
-  SQL_DB_NAME: "cthr_production",
+  SQL_DB_NAME: "cloud_sql_production_database",
   CTHR_CONFIRM_EMPTY_DB_BOOTSTRAP: "YES",
 };
 
@@ -101,7 +101,7 @@ test("interactive password is confirmed and environment password is removed imme
 });
 
 test("database identity guard checks database, user and PostgreSQL major", async () => {
-  const matching = { query: async () => ({ rows: [{ database_name: "cthr_production", database_user: "cthr_app", server_version_num: 180004 }] }) } as any;
+  const matching = { query: async () => ({ rows: [{ database_name: "cloud_sql_production_database", database_user: "cthr_app", server_version_num: 180004 }] }) } as any;
   await assert.doesNotReject(() => assertProductionDatabaseIdentity(matching));
   const wrong = { query: async () => ({ rows: [{ database_name: "legacy", database_user: "cthr_app", server_version_num: 180004 }] }) } as any;
   await assert.rejects(() => assertProductionDatabaseIdentity(wrong), /DATABASE_IDENTITY_MISMATCH/);

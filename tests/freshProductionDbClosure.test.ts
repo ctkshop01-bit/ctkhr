@@ -66,7 +66,7 @@ test("owner bootstrap accepts only an empty users table and writes no plaintext 
   const client = {
     async query(sql: string, values?: unknown[]) {
       calls.push({ sql, values });
-      if (/current_database\(\)/.test(sql)) return { rows: [{ database_name: "cthr_production", database_user: "cthr_app", server_version_num: 180004 }] };
+      if (/current_database\(\)/.test(sql)) return { rows: [{ database_name: "cloud_sql_production_database", database_user: "cthr_app", server_version_num: 180004 }] };
       if (/COUNT\(\*\)/.test(sql)) return { rows: [{ user_count: 0, owner_count: 0 }] };
       return { rows: [], rowCount: 1 };
     },
@@ -82,7 +82,7 @@ test("owner bootstrap accepts only an empty users table and writes no plaintext 
 
 test("owner bootstrap refuses an existing owner", async () => {
   const client = { query: async (sql: string) => /current_database\(\)/.test(sql)
-    ? { rows: [{ database_name: "cthr_production", database_user: "cthr_app", server_version_num: 180004 }] }
+    ? { rows: [{ database_name: "cloud_sql_production_database", database_user: "cthr_app", server_version_num: 180004 }] }
     : /COUNT\(\*\)/.test(sql) ? { rows: [{ user_count: 1, owner_count: 1 }] }
       : { rows: [], rowCount: 1 } } as any;
   await assert.rejects(() => bootstrapProductionOwner(client, {

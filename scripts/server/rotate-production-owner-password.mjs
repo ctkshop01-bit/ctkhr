@@ -19,7 +19,7 @@ function rotationError(code) {
 export function validateOwnerRotationRuntime(env = process.env, argv = process.argv.slice(2)) {
   if (env.NODE_ENV !== "production") throw rotationError("OWNER_ROTATION_PRODUCTION_ONLY");
   if (env.DB_PROVIDER !== "postgres") throw rotationError("OWNER_ROTATION_POSTGRES_ONLY");
-  if (env.SQL_DB_NAME !== "cthr_production") throw rotationError("OWNER_ROTATION_DATABASE_CONFIG_MISMATCH");
+  if (env.SQL_DB_NAME !== "cloud_sql_production_database") throw rotationError("OWNER_ROTATION_DATABASE_CONFIG_MISMATCH");
   if (env.CTHR_CONFIRM_OWNER_PASSWORD_ROTATION !== "YES") throw rotationError("OWNER_ROTATION_CONFIRMATION_REQUIRED");
   if (argv.length > 0) throw rotationError("OWNER_ROTATION_CLI_ARGUMENTS_BLOCKED");
   for (const key of ["OWNER_PASSWORD", "CTHR_OWNER_PASSWORD", "CTHR_BOOTSTRAP_OWNER_PASSWORD"]) {

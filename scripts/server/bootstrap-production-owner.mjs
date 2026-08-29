@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { hashPasswordArgon2 } from "./security.mjs";
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,64}$/;
-const TARGET_DATABASE = "cthr_production";
+const TARGET_DATABASE = "cloud_sql_production_database";
 const TARGET_DATABASE_USER = "cthr_app";
 const TARGET_POSTGRES_MAJOR = 18;
 

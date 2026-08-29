@@ -132,7 +132,7 @@ export const POOL_CONFIG = {
 };
 
 export const AUTHORIZED_PRODUCTION_INSTANCE = "gen-lang-client-0633734611:asia-southeast1:cthr-production";
-export const AUTHORIZED_PRODUCTION_DATABASE = "cthr_production";
+export const AUTHORIZED_PRODUCTION_DATABASE = "cloud_sql_production_database";
 export const AUTHORIZED_PRODUCTION_USER = "cthr_app";
 
 export const MAX_RETRY = 3;
@@ -157,8 +157,13 @@ export function validateProductionCloudSqlLock({ instanceName, database, user, h
     }
   }
 
-  if (database && database !== AUTHORIZED_PRODUCTION_DATABASE) {
-    throw new Error(`[SECURITY_LOCK] Unauthorized production database: ${database}. Must be ${AUTHORIZED_PRODUCTION_DATABASE}.`);
+  if (database) {
+    if (database === "cloud_sql_development_database" || database.includes("development") || database.includes("preview") || database.includes("开发")) {
+      throw new Error(`[SECURITY_LOCK] Development or preview database (${database}) is strictly blocked in production.`);
+    }
+    if (database !== AUTHORIZED_PRODUCTION_DATABASE) {
+      throw new Error(`[SECURITY_LOCK] Unauthorized production database: ${database}. Must be ${AUTHORIZED_PRODUCTION_DATABASE}.`);
+    }
   }
 
   if (user && user !== AUTHORIZED_PRODUCTION_USER) {
